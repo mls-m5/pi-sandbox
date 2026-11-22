@@ -57,4 +57,5 @@ Hooks cannot run while Claude sits idle at its prompt. The `Stop` hook therefore
 ## Not implemented / open
 
 - Starting a container that is not running, a host listener mode (`--listen`), live delivery in the web UI, a hop limit, a CLI to read the log, and any agent-start capability. Idle is never treated as "finished".
+- Messaging between computers (hub over SSH): planned only, see [network-hosts-plan.md](network-hosts-plan.md).
 - Offline tests (fake Podman, real sockets) cover config, limits, identity, MCP/Pi tool wiring, the start prompt and live inbox polling. **Not verified on a real host:** live delivery triggering a real Pi model turn, MCP loading with `PIS_NET_SOCKET`, or two real agents exchanging messages.
