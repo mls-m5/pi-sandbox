@@ -236,8 +236,10 @@ test('queued messages become one marked start prompt for a Claude launch, only w
   assert.match(prompt, /Please review the parser/);
   assert.ok(args.includes('--mcp-config'));
   const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
-  assert.deepEqual(Object.keys(settings.hooks).sort(), ['PostToolUse', 'Stop', 'UserPromptSubmit']);
+  assert.deepEqual(Object.keys(settings.hooks).sort(), ['PostToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit']);
   assert.match(settings.hooks.Stop[0].hooks[0].command, /claude-network-hook\.mjs$/);
+  assert.equal(settings.hooks.Stop[1].hooks[0].asyncRewake, true);
+  assert.match(settings.hooks.SessionStart[0].hooks[0].command, /claude-network-rewake\.mjs$/);
   assert.ok(args.some(arg => arg.includes('PIS_NET_SOCKET=/pis/net/net.sock')));
   assert.ok(args.some(arg => /:\/pis\/net:ro/.test(arg)));
   assert.equal(pendingMessages(store, projects.worker).length, 0);
@@ -563,4 +565,60 @@ test('PIS_NET_DEBUG writes content-free events for state, receive, send and wake
   assert.match(text, / worker receive 1\n/);
   assert.doesNotMatch(text, /SECRET/);
   assert.equal(fs.statSync(log).mode & 0o777, 0o600);
+});
+
+const rewakeScript = fileURLToPath(new URL('../src/runtime/claude-network-rewake.mjs', import.meta.url));
+function runRewake(env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [rewakeScript], { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', status => resolve({ status, stdout, stderr }));
+  });
+}
+
+test('peek reports queued messages and idleness without consuming them; woken delays the restart fallback', async t => {
+  const { store, projects } = await setup(t);
+  const server = await startNetworkServer(projects.worker, store);
+  t.after(() => server.close());
+  const socket = path.join(server.directory, 'net.sock');
+  assert.deepEqual(await request(socket, { op: 'peek' }), { ok: true, count: 0, idle: false });
+  sendMessage(store, projects.boss, { to: 'worker', text: 'queued' });
+  await request(socket, { op: 'state', state: 'idle' });
+  assert.deepEqual(await request(socket, { op: 'peek' }), { ok: true, count: 1, idle: true });
+  assert.equal(pendingMessages(store, projects.worker).length, 1);
+  const before = Date.now();
+  await request(socket, { op: 'state', state: 'woken' });
+  assert.ok(server.idleSince > before + 60_000, 'restart fallback waits longer after a wake');
+  await request(socket, { op: 'state', state: 'busy' });
+  assert.equal(server.idleSince, null);
+  assert.deepEqual((await request(socket, { op: 'peek' })).idle, false);
+});
+
+test('rewake hook exits 2 with a fixed text (no message content) only when idle with queued messages', async t => {
+  const { store, projects } = await setup(t);
+  const server = await startNetworkServer(projects.worker, store);
+  t.after(() => server.close());
+  const socket = path.join(server.directory, 'net.sock');
+  const env = { PIS_NET_SOCKET: socket };
+  await request(socket, { op: 'state', state: 'busy' });
+  sendMessage(store, projects.boss, { to: 'worker', text: 'SECRET message body' });
+  const pending = runRewake(env);
+  // Busy with queued messages: keeps waiting. Becoming idle triggers the wake.
+  await new Promise(resolve => setTimeout(resolve, 800));
+  await request(socket, { op: 'state', state: 'idle' });
+  const result = await pending;
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /Call the receive_messages tool/);
+  assert.doesNotMatch(result.stderr + result.stdout, /SECRET/);
+  assert.equal(pendingMessages(store, projects.worker).length, 1, 'messages stay queued until the model fetches them');
+  assert.ok(server.idleSince > Date.now(), 'woken state recorded');
+  assert.equal((await runRewake({})).status, 0, 'no socket: silent');
+});
+
+test('rewake hook ends quietly when the socket disappears', async t => {
+  const { watch } = await import('../src/runtime/claude-network-rewake.mjs');
+  assert.equal(await watch('/tmp/pis-no-such.sock', { maxMs: 2000, waitSeconds: 1 }), false);
 });

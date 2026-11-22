@@ -245,10 +245,24 @@ export async function handleRequest(store, config, request, context = {}) {
   assert(request && typeof request === 'object' && !Array.isArray(request), 'Invalid request.');
   if (request.op === 'state') {
     // Idle/busy reports from the image-owned Claude hook; only recorded for the wake watcher.
-    assert(['idle', 'busy'].includes(request.state), 'Invalid state.');
+    assert(['idle', 'busy', 'woken'].includes(request.state), 'Invalid state.');
     context.setState?.(request.state);
     networkEvent(store, config, `state ${request.state}`);
     return {};
+  }
+  if (request.op === 'peek') {
+    // Non-consuming: lets the asyncRewake hook learn that messages wait while Claude is idle.
+    const wait = Math.min(
+      Math.max(0, Math.floor(Number(request.wait_seconds) || 0)),
+      NETWORK_LIMITS.waitMaxSeconds,
+    );
+    const deadline = Date.now() + wait * 1000;
+    let count = pendingMessages(store, config).length;
+    while (!count && Date.now() < deadline) {
+      await sleep(500);
+      count = pendingMessages(store, config).length;
+    }
+    return { count, idle: context.isIdle?.() ?? false };
   }
   if (request.op === 'peers')
     return {
@@ -293,7 +307,16 @@ export async function startNetworkServer(config, store) {
   const socketPath = path.join(directory, 'net.sock');
   const peers = new Set();
   let idleSince = null;
-  const context = { setState: (state) => (idleSince = state === 'idle' ? (idleSince ?? Date.now()) : null) };
+  const context = {
+    setState: (state) =>
+      (idleSince =
+        state === 'idle'
+          ? (idleSince ?? Date.now())
+          : state === 'woken'
+            ? Date.now() + WAKE_REWAKE_GRACE_MS // the model was just woken: delay the restart fallback
+            : null),
+    isIdle: () => idleSince !== null,
+  };
   // Clients half-close after their request; answers (e.g. a long wait) are written later.
   const server = net.createServer({ allowHalfOpen: true }, (socket) => {
     peers.add(socket);
@@ -351,6 +374,7 @@ export async function startNetworkServer(config, store) {
 }
 
 export const WAKE_IDLE_MS = 60_000;
+const WAKE_REWAKE_GRACE_MS = 90_000;
 
 /**
  * Host-side watcher for an interactive Claude launch. When the agent has reported idle (Stop hook)

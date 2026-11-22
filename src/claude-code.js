@@ -321,11 +321,23 @@ export function claudeNetworkSettings() {
   const hook = [
     { type: 'command', command: '/usr/local/bin/node /opt/pis/claude-network-hook.mjs', timeout: 10 },
   ];
+  // Background watcher: wakes an idle Claude (exit code 2) when messages are queued, instead of
+  // restarting the container. The host's restart wake remains the fallback if this does nothing.
+  const rewake = [
+    {
+      type: 'command',
+      command: '/usr/local/bin/node /opt/pis/claude-network-rewake.mjs',
+      asyncRewake: true,
+      timeout: 86400,
+      rewakeMessage: '[pis-network]',
+    },
+  ];
   return JSON.stringify({
     hooks: {
       PostToolUse: [{ matcher: '*', hooks: hook }],
-      UserPromptSubmit: [{ hooks: hook }],
-      Stop: [{ hooks: hook }],
+      UserPromptSubmit: [{ hooks: hook }, { hooks: rewake }],
+      Stop: [{ hooks: hook }, { hooks: rewake }],
+      SessionStart: [{ hooks: rewake }],
     },
   });
 }
