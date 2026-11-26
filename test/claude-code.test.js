@@ -13,7 +13,7 @@ import { imagePlan, launchArgs, interactiveOutput, podmanEnvironment } from '../
 import {
   CLAUDE_VERSION, checkClaudeToken, claudeProxyLogger, claudeCommand, claudeHasSession, claudeNeedsLogin, claudeLoginEnvironment, claudeState, loginClaude,
   logoutClaudeToken, prepareClaudeProxy, readClaudeToken, removeLegacyClaudeCredentials, saveClaudeToken,
-  startClaudeProxy, validateClaudeToken,
+  startClaudeProxy, validateClaudeToken, prepareClaudeSettings,
 } from '../src/claude-code.js';
 
 const TOKEN = `sk-ant-oat01-${'x'.repeat(40)}`;
@@ -60,6 +60,10 @@ async function fakeAnthropic(t, respond) {
 test('Claude agent selection, --claude shorthand, image and placeholder-only launch arguments', () => {
   const pi = defaults('abc12', '/work/project');
   assert.equal(pi.agent, 'pi');
+  assert.equal(pi.claudeDisableAttribution, true);
+  assert.equal(completeConfig({ claudeDisableAttribution: false }).claudeDisableAttribution, false);
+  validate({ ...pi, claudeDisableAttribution: false }, { paths: false });
+  assert.throws(() => validate({ ...pi, claudeDisableAttribution: 'false' }, { paths: false }), /claudeDisableAttribution/);
   assert.equal(completeConfig({ credentials: { env: [] } }).agent, 'pi');
   const config = { ...pi, agent: 'claude' };
   validate(config, { paths: false });
@@ -104,6 +108,48 @@ test('Claude agent selection, --claude shorthand, image and placeholder-only lau
   // The Claude token proxy is never offered to Pi, and Pi's proxy never to Claude.
   assert.throws(() => launchArgs(store, { ...pi, credentials: { env: [], proxy: { provider: 'openai-codex' } } }, ['pi'], { cwd: pi.root, proxy }), /only available to Claude/);
   assert.throws(() => launchArgs(store, config, ['claude'], { cwd: config.root, proxy: { provider: 'openai-codex' } }), /does not use Pi/);
+});
+
+test('Claude startup refreshes attribution without replacing other sandbox settings', async t => {
+  const { store, config } = await fixture(t);
+  const state = prepareClaudeSettings(store, config.id, { disableAttribution: false });
+  const file = path.join(state.config, 'settings.json');
+  assert.equal(fs.existsSync(file), false, 'opt-out creates no settings file');
+  prepareClaudeSettings(store, config.id);
+  const attribution = { commit: '', pr: '', sessionUrl: false };
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { attribution });
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  const settings = { model: 'custom', hooks: { Stop: [] }, attribution: { commit: 'old', pr: 'old', sessionUrl: true, extra: 1 } };
+  fs.writeFileSync(file, JSON.stringify(settings));
+  prepareClaudeSettings(store, config.id, { disableAttribution: false });
+  assert.equal(fs.readFileSync(file, 'utf8'), JSON.stringify(settings), 'opt-out preserves existing values');
+  prepareClaudeSettings(store, config.id);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...settings, attribution: { ...attribution, extra: 1 } });
+  const before = fs.statSync(file).ino;
+  prepareClaudeSettings(store, config.id);
+  assert.equal(fs.statSync(file).ino, before, 'unchanged settings are not rewritten');
+});
+
+test('Claude startup refuses broken and unsafe settings without exposing or replacing them', async t => {
+  const { base, store, config } = await fixture(t);
+  const file = path.join(claudeState(store, config.id).config, 'settings.json');
+  for (const text of ['secret-invalid-json', 'null', '[]', '{"attribution":false}', '{"attribution":[]}', ' '.repeat(1024 * 1024 + 1)]) {
+    fs.writeFileSync(file, text);
+    assert.throws(() => prepareClaudeSettings(store, config.id), { message: 'Cannot prepare sandbox Claude settings (invalid or unsafe settings.json).' });
+    assert.equal(fs.readFileSync(file, 'utf8'), text);
+  }
+  fs.unlinkSync(file);
+  const target = path.join(base, 'outside.json');
+  fs.writeFileSync(target, '{}');
+  fs.symlinkSync(target, file);
+  assert.throws(() => prepareClaudeSettings(store, config.id), /unsafe settings/);
+  assert.equal(fs.readFileSync(target, 'utf8'), '{}');
+  fs.unlinkSync(file);
+  fs.linkSync(target, file);
+  assert.throws(() => prepareClaudeSettings(store, config.id), /unsafe settings/);
+  fs.unlinkSync(file);
+  fs.mkdirSync(file);
+  assert.throws(() => prepareClaudeSettings(store, config.id), /unsafe settings/);
 });
 
 test('global token profile accepts only private subscription OAuth tokens', async t => {

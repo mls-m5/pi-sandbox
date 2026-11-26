@@ -41,6 +41,8 @@ Other commands: `pis --logout claude` removes the saved token (it is **not** rev
 
 The per-project `claude-state/` home (mounted at `/pis/home`, `CLAUDE_CONFIG_DIR=/pis/home/.claude`) keeps Claude's sessions, settings and history. Pi's `state/` is not mounted in Claude mode and vice versa.
 
+Before each Claude container launch (including `--bash`/`--exec`, but not build-only), pis merges `"attribution": { "commit": "", "pr": "", "sessionUrl": false }` into that sandbox home's `.claude/settings.json`. This is controlled by `"claudeDisableAttribution": true` (default) in `pis --edit`. Set it to `false` to skip the merge and leave the settings file untouched. Values written on earlier launches remain; opting out does not delete or restore settings, so edit the sandbox Claude settings too if you want attribution back. Other settings and unknown attribution keys are preserved; the three values are refreshed on every launch. Host Claude settings and repository settings files are never edited. These are user-scope defaults: project/local settings, explicit `--settings` and managed policy can override them under Claude's normal precedence. Invalid JSON, invalid attribution objects, oversized files (over 1 MiB), symlinks and hard links stop startup without replacing the file or printing its contents. Offline tests cover merging and unsafe files; real Claude attribution behavior in a container remains a host verification step.
+
 ### What the boundary does and does not protect
 
 - A process in the sandbox **cannot read or exfiltrate the subscription token**.

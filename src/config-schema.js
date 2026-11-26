@@ -39,6 +39,12 @@ export const PROJECT_SCHEMA = {
       description:
         'Optional message network. Projects with the same name can exchange short messages. A running terminal Pi reacts automatically unless networkPush is false; this can use model tokens. Omit network for no messaging. Example: "team-a".',
     },
+    claudeDisableAttribution: {
+      type: 'boolean',
+      default: true,
+      description:
+        'Claude only: refresh attribution.commit/pr as empty strings and attribution.sessionUrl as false in sandbox user settings before each launch. Set false to leave settings untouched; previously written values remain until you edit sandbox Claude settings.',
+    },
     networkPush: {
       type: 'boolean',
       default: true,

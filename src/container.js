@@ -19,7 +19,7 @@ import {
   claudeCommand,
   claudeHasSession,
   claudeNeedsLogin,
-  claudeState,
+  prepareClaudeSettings,
   hasLegacyClaudeCredential,
   purgeLegacyClaudeCredentials,
   prepareClaudeProxy,
@@ -547,7 +547,9 @@ async function launchOnce(store, config, options) {
                   })
                 : piCommand(agentArgs, options.fresh);
         if (isClaude) {
-          claudeState(store, config.id);
+          prepareClaudeSettings(store, config.id, {
+            disableAttribution: config.claudeDisableAttribution !== false,
+          });
           if (hasLegacyClaudeCredential(store, config.id)) {
             if (claudeToken) {
               // A stale login inside the sandbox can override the proxy placeholder and fail with

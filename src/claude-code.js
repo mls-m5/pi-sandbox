@@ -62,6 +62,49 @@ export function claudeState(store, id) {
   return { home, config, legacyCredential: path.join(config, '.credentials.json') };
 }
 
+/** Refresh pis attribution defaults under the project lock, preserving other settings. */
+export function prepareClaudeSettings(store, id, { disableAttribution = true } = {}) {
+  const state = claudeState(store, id);
+  if (!disableAttribution) return state;
+  const file = path.join(state.config, 'settings.json');
+  const message = 'Cannot prepare sandbox Claude settings (invalid or unsafe settings.json).';
+  let settings = {},
+    fd;
+  try {
+    try {
+      fd = fs.openSync(
+        file,
+        fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+      );
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (fd !== undefined) {
+      const stat = fs.fstatSync(fd);
+      assert(
+        stat.isFile() &&
+          stat.nlink === 1 &&
+          stat.uid === process.getuid() &&
+          stat.size <= 1024 * 1024,
+        message,
+      );
+      settings = JSON.parse(fs.readFileSync(fd, 'utf8'));
+    }
+    const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    assert(object(settings), message);
+    assert(settings.attribution === undefined || object(settings.attribution), message);
+  } catch {
+    throw new Error(message);
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+  const attribution = { ...settings.attribution, commit: '', pr: '', sessionUrl: false };
+  if (JSON.stringify(settings.attribution) !== JSON.stringify(attribution)) {
+    atomicWrite(file, `${JSON.stringify({ ...settings, attribution }, null, 2)}\n`);
+  }
+  return state;
+}
+
 function authDirectory(store) {
   return privateDirectory(path.join(store.root, 'auth'));
 }

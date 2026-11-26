@@ -125,6 +125,7 @@ export class Store {
         const stored = this.load(source.id, false);
         for (const key of [
           'agent',
+          'claudeDisableAttribution',
           'network',
           'networkPush',
           'networkWake',

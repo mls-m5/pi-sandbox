@@ -74,6 +74,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'name',
       'root',
       'agent',
+      'claudeDisableAttribution',
       'network',
       'networkPush',
       'networkWake',
@@ -105,6 +106,11 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
   }
   assert(config.version === 1, 'Unsupported configuration version (expected 1).');
   assert(['pi', 'claude'].includes(config.agent), 'agent must be pi or claude.');
+  if (config.claudeDisableAttribution !== undefined)
+    assert(
+      typeof config.claudeDisableAttribution === 'boolean',
+      'claudeDisableAttribution must be true or false.',
+    );
   if (config.networkPush !== undefined)
     assert(typeof config.networkPush === 'boolean', 'networkPush must be true or false.');
   if (config.networkWake !== undefined)
@@ -286,6 +292,7 @@ export function completeConfig(input) {
     $schema: SCHEMA_REFERENCE,
     version: 1,
     agent: 'pi',
+    claudeDisableAttribution: true,
     image: {},
     mounts: [],
     credentials: { env: [], proxy: { ...DEFAULT_PROXY, models: [] } },
