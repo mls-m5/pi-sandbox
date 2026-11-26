@@ -638,7 +638,7 @@ async function launchOnce(store, config, options) {
             process.stderr.isTTY
           )
             aptRequests = await startAptRequestServer(config, store);
-          invocation = launchArgs(store, config, command, {
+          const launchOptions = {
             cwd: options.cwd,
             image: plan.image,
             proxy,
@@ -648,10 +648,23 @@ async function launchOnce(store, config, options) {
             startupStarted: showProgress ? startupStarted : undefined,
             network: options.network,
             selinux: info.host.security.selinuxEnabled,
-          });
+          };
+          // Validate the invocation before consuming any messages.
+          invocation = launchArgs(store, config, command, launchOptions);
           if (pending.length) {
-            // Claimed only now that the image and sockets are ready; messages stay queued on failure.
+            // Only the atomic claim's winners belong in the start prompt. A sender may have
+            // recalled a cached entry while sockets/proxies were being prepared.
             const claimed = markDelivered(store, config, pending);
+            const promptIndex = command.indexOf(agentArgs[0]);
+            command.splice(
+              promptIndex,
+              1,
+              ...(claimed.length ? [formatMessages(config, claimed, { startup: true })] : []),
+            );
+            invocation = launchArgs(store, config, command, {
+              ...launchOptions,
+              name: invocation.name,
+            });
             console.error(
               `pis: network ${config.network}: delivering ${claimed.length} queued message${claimed.length === 1 ? '' : 's'} to the agent at start.`,
             );

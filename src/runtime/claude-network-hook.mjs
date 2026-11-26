@@ -7,11 +7,12 @@ function request(socketPath, data) {
   return new Promise((resolve) => {
     const socket = net.createConnection(socketPath);
     let response = '';
+    socket.setEncoding('utf8');
     socket.setTimeout(3000, () => socket.destroy());
     socket.on('connect', () => socket.end(`${JSON.stringify(data)}\n`));
     socket.on('data', (chunk) => {
-      response += chunk.toString('utf8');
-      if (response.length > 65536) socket.destroy();
+      response += chunk;
+      if (Buffer.byteLength(response) > 2 * 1024 * 1024) socket.destroy();
     });
     socket.on('end', () => {
       try {
@@ -56,7 +57,13 @@ async function main() {
   await request(socketPath, { op: 'state', state: event === 'Stop' && !delivered ? 'idle' : 'busy' });
   if (!delivered) return;
   const output = hookOutput(event, result.text);
-  if (output) process.stdout.write(`${JSON.stringify(output)}\n`);
+  // Flush the complete batch before main's explicit exit (large pipe writes are async).
+  if (output)
+    await new Promise((resolve, reject) => {
+      process.stdout.write(`${JSON.stringify(output)}\n`, (error) =>
+        error ? reject(error) : resolve(),
+      );
+    });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main().then(() => process.exit(0));

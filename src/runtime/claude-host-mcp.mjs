@@ -155,7 +155,7 @@ export async function handle(message, env = process.env, stop = stopClaude) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   lines.on('line', async (line) => {
-    if (!line.trim() || line.length > 65536) return;
+    if (!line.trim() || Buffer.byteLength(line) > 128 * 1024) return;
     let message;
     try {
       message = JSON.parse(line);

@@ -4,13 +4,40 @@ import net from 'node:net';
 
 export const NETWORK_TOOLS = [
   {
+    name: 'list_sent_messages',
+    op: 'list_sent',
+    description:
+      'List your own sent messages, newest first (up to 50), with IDs, timestamps, recipient, preview and status. Use next_before as before to inspect older retained messages. Status is a snapshot: pending means queued; delivered means claimed by a reader, NOT proof the model read it or will answer; recalled means withdrawn. Delivered/recalled history is bounded and may have been pruned. Do not poll repeatedly or resend automatically.',
+    properties: {
+      before: { type: 'string', description: 'Optional message ID cursor returned as next_before.' },
+    },
+    required: [],
+  },
+  {
+    name: 'recall_message',
+    op: 'recall',
+    description:
+      'Withdraw ONE of your own sent messages by message_id, only while it is still queued. Use for an obsolete request, not an automatic timeout/retry loop. The atomic result is recalled, delivered (the recipient claimed it first; not proof of reading or answering), or unknown (not yours, missing, or history pruned). Already delivered messages cannot be recalled. A repeated recall may report recalled from retained history. Recall does not refund rate limits or retract any reply.',
+    properties: {
+      message_id: {
+        type: 'string',
+        description: 'Exact message ID from send_message or list_sent_messages.',
+      },
+    },
+    required: ['message_id'],
+  },
+  {
     name: 'send_message',
     op: 'send',
     description:
       'Send ONE short message to another agent in your message network (see list_peers). Use it for a concrete request or a result, not for chat: do not acknowledge, thank or reply to messages that need no answer, and wait for answers instead of sending follow-ups. Messages are rate limited. reply_to is the project that should receive the answer (default: you).',
     properties: {
       to: { type: 'string', description: 'Project name or id from list_peers' },
-      text: { type: 'string', description: 'The message (max 4096 bytes). Be brief and concrete.' },
+      text: {
+        type: 'string',
+        description:
+          'The message (max 16384 UTF-8 bytes). Use normal readable sentences with spaces between words. Be concise by omitting unnecessary details, never by removing spaces or joining words.',
+      },
       reply_to: {
         type: 'string',
         description: 'Optional project name/id that should receive the reply (default: you).',
@@ -47,11 +74,13 @@ export function networkRequest(socketPath, request, timeoutMs = 75_000) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(socketPath);
     let response = '';
+    // Ten full messages plus JSON escaping and envelope metadata.
+    socket.setEncoding('utf8');
     socket.setTimeout(timeoutMs, () => socket.destroy(new Error('Request timed out.')));
     socket.on('connect', () => socket.end(`${JSON.stringify(request)}\n`));
     socket.on('data', (chunk) => {
-      response += chunk.toString('utf8');
-      if (response.length > 65536) socket.destroy(new Error('Invalid response.'));
+      response += chunk;
+      if (Buffer.byteLength(response) > 2 * 1024 * 1024) socket.destroy(new Error('Invalid response.'));
     });
     socket.on('end', () => {
       try {
@@ -68,15 +97,34 @@ export function networkRequest(socketPath, request, timeoutMs = 75_000) {
 export async function runNetworkTool(name, args, socketPath) {
   const tool = NETWORK_TOOLS.find((entry) => entry.name === name);
   if (!tool || !socketPath) return { text: 'Unknown or unavailable tool.', isError: true };
-  if (!args || typeof args !== 'object' || Array.isArray(args))
+  if (
+    !args || typeof args !== 'object' || Array.isArray(args) ||
+    Object.keys(args).some(key => !Object.hasOwn(tool.properties, key)) ||
+    tool.required.some(key => !Object.hasOwn(args, key))
+  )
     return { text: 'Invalid arguments.', isError: true };
   let result;
   try {
-    result = await networkRequest(socketPath, { op: tool.op, ...args });
+    result = await networkRequest(socketPath, { ...args, op: tool.op });
   } catch {
     return { text: 'Message network is unavailable.', isError: true };
   }
-  if (!result?.ok) return { text: `Not sent: ${result?.error || 'request failed'}`, isError: true };
+  if (!result?.ok) return { text: `Request rejected: ${result?.error || 'request failed'}`, isError: true };
+  if (tool.op === 'list_sent') return { text: JSON.stringify(result), isError: false };
+  if (tool.op === 'recall') {
+    const explanations = {
+      recalled:
+        'Withdrawn from the queue (or already recalled). No recipient delivery can claim this queued copy.',
+      delivered:
+        'Already claimed by the recipient; cannot recall. This does not prove the model read it or will answer.',
+      unknown:
+        'No retained status for this message of yours. It may be missing or pruned; do not assume it was recalled or resend automatically.',
+    };
+    return {
+      text: `${result.recalled.id}: ${result.recalled.status}. ${explanations[result.recalled.status]}`,
+      isError: false,
+    };
+  }
   if (tool.op === 'peers') {
     const address = (p) =>
       `${p.name} (id ${p.id}, ${p.agent})${p.folder ? `, folder ${JSON.stringify(p.folder)}` : ''}`;
@@ -90,7 +138,7 @@ export async function runNetworkTool(name, args, socketPath) {
   }
   if (tool.op === 'send')
     return {
-      text: `Queued for ${result.sent.to}; replies go to ${result.sent.reply_to}. Do not send more until you get an answer.`,
+      text: `Queued for ${result.sent.to}; replies go to ${result.sent.reply_to}. Message ID: ${result.sent.id}. Use list_sent_messages or recall_message if this request becomes obsolete. Do not send more until you get an answer.`,
       isError: false,
     };
   return { text: result.text, isError: false };

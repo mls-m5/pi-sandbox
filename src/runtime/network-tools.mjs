@@ -3,9 +3,17 @@ import { Type } from 'typebox';
 import { NETWORK_TOOLS, runNetworkTool, startPushLoop } from './network-client.mjs';
 
 const SCHEMAS = {
+  list_sent_messages: Type.Object({
+    before: Type.Optional(Type.String({ description: 'Message ID cursor from next_before.' })),
+  }),
+  recall_message: Type.Object({
+    message_id: Type.String({ description: 'Exact ID of one of your own sent messages.' }),
+  }),
   send_message: Type.Object({
     to: Type.String({ description: 'Project name or id from list_peers' }),
-    text: Type.String({ description: 'The message (max 4096 bytes). Be brief and concrete.' }),
+    text: Type.String({
+      description: NETWORK_TOOLS.find((tool) => tool.name === 'send_message').properties.text.description,
+    }),
     reply_to: Type.Optional(
       Type.String({ description: 'Optional project name/id that should receive the reply.' }),
     ),

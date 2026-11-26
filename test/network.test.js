@@ -8,7 +8,7 @@ import { Store } from '../src/store.js';
 import { formatProjectList } from '../src/cli.js';
 import { validate } from '../src/config.js';
 import {
-  NETWORK_LIMITS, formatMessages, listPeers, markDelivered, pendingMessages, receiveMessages, sendMessage, startNetworkServer,
+  NETWORK_LIMITS, formatMessages, listPeers, markDelivered, pendingMessages, receiveMessages, sendMessage, startNetworkServer, listSentMessages, recallMessage,
 } from '../src/network.js';
 
 async function setup(t) {
@@ -73,10 +73,11 @@ test('limits keep agents from chatting: size, control characters, rate, queue de
   const now = Date.now();
   for (let i = 0; i < NETWORK_LIMITS.perRecipientPer10Min; i++) send(`m${i}`, now + i);
   assert.throws(() => send('again', now + 10), /Too many recent messages/);
-  assert.equal(pendingMessages(store, projects.worker).length, NETWORK_LIMITS.perRecipientPer10Min);
+  assert.equal(pendingMessages(store, projects.worker, NETWORK_LIMITS.inbox).length, NETWORK_LIMITS.perRecipientPer10Min);
   // After ten minutes the per-recipient window clears, but the hourly sender cap still applies.
   let later = now + 11 * 60_000;
   for (let i = NETWORK_LIMITS.perRecipientPer10Min; i < NETWORK_LIMITS.perSenderPerHour; i++) { send(`n${i}`, later); if ((i + 1) % NETWORK_LIMITS.perRecipientPer10Min === 0) later += 11 * 60_000; }
+  assert.throws(() => send('hourly cap', later), /Message limit reached/);
 });
 
 test('inbox depth is bounded and delivered messages are archived atomically and pruned', async t => {
@@ -91,6 +92,127 @@ test('inbox depth is bounded and delivered messages are archived atomically and 
   assert.equal(markDelivered(store, projects.worker, peeked).length, 0); // second claim finds nothing
   assert.equal(pendingMessages(store, projects.worker, 100).length, NETWORK_LIMITS.inbox - 3);
   assert.equal(fs.readdirSync(path.join(store.root, 'networks', 'team-a', 'archive')).length, 3);
+});
+
+test('only the sender can list and recall its queued messages; recalling never refunds send limits', async t => {
+  const { store, projects } = await setup(t);
+  const sent = sendMessage(store, projects.boss, { to: 'worker', text: 'Obsolete request with spaces' });
+  assert.deepEqual(listSentMessages(store, projects.worker).messages, []);
+  assert.equal(recallMessage(store, projects.worker, sent.id).status, 'unknown');
+  assert.equal(recallMessage(store, projects.other, sent.id).status, 'unknown');
+  assert.equal(pendingMessages(store, projects.worker).length, 1);
+  const [entry] = listSentMessages(store, projects.boss).messages;
+  assert.equal(entry.id, sent.id);
+  assert.equal(entry.status, 'pending');
+  assert.equal(entry.preview, 'Obsolete request with spaces');
+  assert.equal(entry.to.id, projects.worker.id);
+  assert.equal(recallMessage(store, projects.boss, sent.id).status, 'recalled');
+  assert.deepEqual(receiveMessages(store, projects.worker), []);
+  assert.equal(recallMessage(store, projects.boss, sent.id).status, 'recalled');
+  assert.equal(listSentMessages(store, projects.boss).messages[0].status, 'recalled');
+  const sentDir = path.join(store.root, 'networks', 'team-a', 'sent', projects.boss.id);
+  assert.equal(fs.readdirSync(sentDir).length, 1, 'recall leaves rate accounting intact');
+  for (const id of ['../archive/x', '', '123', sent.id + '/x'])
+    assert.throws(() => recallMessage(store, projects.boss, id), /Invalid message ID/);
+  assert.throws(() => listSentMessages(store, projects.boss, { before: '../x' }), /Invalid before/);
+});
+
+test('receive and recall compete for one atomic claim, including an already loaded inbox entry', async t => {
+  const { store, projects } = await setup(t);
+  const first = sendMessage(store, projects.boss, { to: 'worker', text: 'withdraw first' });
+  const cached = pendingMessages(store, projects.worker);
+  assert.equal(recallMessage(store, projects.boss, first.id).status, 'recalled');
+  assert.deepEqual(markDelivered(store, projects.worker, cached), [], 'cached text is not delivered after recall wins');
+  const second = sendMessage(store, projects.boss, { to: 'worker', text: 'deliver first' });
+  assert.equal(receiveMessages(store, projects.worker)[0].id, second.id);
+  assert.equal(recallMessage(store, projects.boss, second.id).status, 'delivered');
+  assert.equal(listSentMessages(store, projects.boss).messages.find(m => m.id === second.id).status, 'delivered');
+  fs.rmSync(path.join(store.root, 'networks', 'team-a', 'archive', `${second.id}.json`));
+  assert.equal(recallMessage(store, projects.boss, second.id).status, 'unknown', 'pruned history is not proof of recall');
+  assert.equal(recallMessage(store, projects.boss, '0000000000000-00000000').status, 'unknown');
+});
+
+test('recall reports delivered if a receiver wins between ownership check and atomic rename', async t => {
+  const { store, projects } = await setup(t);
+  const sent = sendMessage(store, projects.boss, { to: 'worker', text: 'race at rename' });
+  const entry = pendingMessages(store, projects.worker)[0];
+  const archive = path.join(store.root, 'networks', 'team-a', 'archive');
+  fs.mkdirSync(archive, { recursive: true });
+  const rename = fs.renameSync;
+  let raced = false;
+  const mock = t.mock.method(fs, 'renameSync', (source, destination) => {
+    if (!raced && source === entry.file && destination.includes('/recalled/')) {
+      raced = true;
+      rename(source, path.join(archive, `${sent.id}.json`));
+    }
+    return rename(source, destination);
+  });
+  try {
+    assert.equal(recallMessage(store, projects.boss, sent.id).status, 'delivered');
+    assert.equal(raced, true);
+  } finally { mock.mock.restore(); }
+});
+
+test('recalled history is bounded; pruning gives unknown rather than claiming a delivery outcome', async t => {
+  const { store, projects } = await setup(t);
+  const sent = sendMessage(store, projects.boss, { to: 'worker', text: 'latest' });
+  const message = pendingMessages(store, projects.worker)[0].message;
+  const dir = path.join(store.root, 'networks', 'team-a', 'recalled');
+  fs.mkdirSync(dir, { recursive: true });
+  const old = '0000000000000-00000000';
+  for (let i = 0; i < NETWORK_LIMITS.recalled; i++) {
+    const id = `${String(i).padStart(13, '0')}-00000000`;
+    fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ ...message, id }));
+  }
+  assert.equal(recallMessage(store, projects.boss, sent.id).status, 'recalled');
+  assert.equal(fs.readdirSync(dir).length, NETWORK_LIMITS.recalled);
+  assert.equal(recallMessage(store, projects.boss, old).status, 'unknown');
+});
+
+test('sent listing pages through older own messages without changing delivery or exposing others', async t => {
+  const { store, projects } = await setup(t);
+  const ids = [];
+  const now = Date.now() - 80 * 3600_000;
+  for (let i = 0; i < 70; i++)
+    ids.push(sendMessage(store, projects.boss, { to: 'worker', text: `request ${i}` }, now + i * 3600_000).id);
+  sendMessage(store, projects.worker, { to: 'boss', text: 'private outgoing' });
+  const page1 = listSentMessages(store, projects.boss);
+  assert.equal(page1.messages.length, NETWORK_LIMITS.sentListMax);
+  assert.ok(page1.next_before);
+  const page2 = listSentMessages(store, projects.boss, { before: page1.next_before });
+  assert.equal(page2.messages.length, 20);
+  assert.equal(page2.next_before, null);
+  assert.deepEqual([...page1.messages, ...page2.messages].map(m => m.id), ids.reverse());
+  assert.equal(pendingMessages(store, projects.worker, 100).length, 70, 'listing is non-consuming');
+  assert.equal(recallMessage(store, projects.boss, ids.at(-1)).status, 'recalled', 'old sends remain recallable after rate records expire');
+});
+
+test('MCP reports message IDs and correlated recall versus delivery outcomes without stopping agents', async t => {
+  const { store, projects } = await setup(t);
+  const sender = await startNetworkServer(projects.boss, store);
+  const receiver = await startNetworkServer(projects.worker, store);
+  t.after(() => Promise.all([sender.close(), receiver.close()]));
+  const env = { PIS_NET_SOCKET: path.join(sender.directory, 'net.sock') };
+  const workerEnv = { PIS_NET_SOCKET: path.join(receiver.directory, 'net.sock') };
+  const send = await callTool({ name: 'send_message', arguments: { to: 'worker', text: 'race me' } }, env);
+  const id = /Message ID: (\d{13}-[a-f0-9]{8})/.exec(send.content[0].text)[1];
+  const listing = await callTool({ name: 'list_sent_messages', arguments: {} }, env);
+  assert.equal(JSON.parse(listing.content[0].text).messages[0].id, id);
+  const [recall, received] = await Promise.all([
+    callTool({ name: 'recall_message', arguments: { message_id: id } }, env),
+    callTool({ name: 'receive_messages', arguments: {} }, workerEnv),
+  ]);
+  assert.equal(recall.isError, false);
+  if (recall.content[0].text.includes(`${id}: recalled.`))
+    assert.match(received.content[0].text, /No new messages/);
+  else {
+    assert.match(recall.content[0].text, /delivered.*Already claimed/);
+    assert.match(received.content[0].text, /race me/);
+  }
+  const forbidden = await callTool({ name: 'recall_message', arguments: { message_id: id, from: projects.boss.id } }, workerEnv);
+  assert.equal(forbidden.isError, true);
+  const unknown = await callTool({ name: 'recall_message', arguments: { message_id: id } }, workerEnv);
+  assert.match(unknown.content[0].text, /unknown/);
 });
 
 test('formatted block marks messages as untrusted data and possibly unrelated to the last question', async t => {
@@ -146,7 +268,7 @@ test('per-launch socket is private, speaks as its own project, rejects bad reque
 import { callTool, handle } from '../src/runtime/claude-host-mcp.mjs';
 import { claudeHostMcpConfig, CLAUDE_HOST_MCP_CONFIG } from '../src/claude-code.js';
 import { imageCommand } from '../src/runtime/image-entry.mjs';
-import { launchArgs } from '../src/container.js';
+import { launch, launchArgs } from '../src/container.js';
 import { NETWORK_TOOLS, runNetworkTool } from '../src/runtime/network-client.mjs';
 
 test('MCP exposes message tools only with a network socket, independent of host approval tools', async t => {
@@ -156,8 +278,8 @@ test('MCP exposes message tools only with a network socket, independent of host 
   t.after(() => Promise.all([server.close(), worker.close()]));
   const env = { PIS_NET_SOCKET: path.join(server.directory, 'net.sock') };
   const names = async e => (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, e)).result.tools.map(tool => tool.name);
-  assert.deepEqual(await names(env), ['send_message', 'receive_messages', 'list_peers']);
-  assert.deepEqual(await names({ ...env, PIS_APT_SOCKET: '/x.sock' }), ['request_apt_packages', 'request_host_git', 'send_message', 'receive_messages', 'list_peers']);
+  assert.deepEqual(await names(env), ['list_sent_messages', 'recall_message', 'send_message', 'receive_messages', 'list_peers']);
+  assert.deepEqual(await names({ ...env, PIS_APT_SOCKET: '/x.sock' }), ['request_apt_packages', 'request_host_git', 'list_sent_messages', 'recall_message', 'send_message', 'receive_messages', 'list_peers']);
   assert.deepEqual(await names({}), []);
   let stops = 0;
   const sent = await callTool({ name: 'send_message', arguments: { to: 'worker', text: 'Please run the tests' } }, env, () => { stops++; });
@@ -178,7 +300,48 @@ test('MCP exposes message tools only with a network socket, independent of host 
   assert.equal((await callTool({ name: 'send_message', arguments: { to: 'worker', text: 'x', from: 'other' } }, env)).isError, true);
   assert.equal((await callTool({ name: 'send_message', arguments: { to: 'worker', text: 'x' } }, {})).isError, true);
   assert.equal((await runNetworkTool('list_peers', {}, '/nonexistent.sock')).isError, true);
-  assert.deepEqual(NETWORK_TOOLS.map(tool => tool.name), ['send_message', 'receive_messages', 'list_peers']);
+  assert.deepEqual(NETWORK_TOOLS.map(tool => tool.name), ['list_sent_messages', 'recall_message', 'send_message', 'receive_messages', 'list_peers']);
+});
+
+test('Claude MCP, storage and hook delivery preserve message whitespace exactly', async t => {
+  const { store, projects } = await setup(t);
+  const sender = await startNetworkServer(projects.boss, store);
+  const receiver = await startNetworkServer(projects.worker, store);
+  t.after(() => Promise.all([sender.close(), receiver.close()]));
+  const text = 'AttachHere transaktionsfix checkpoint 6b1f6f4.\n  Två mellanslag: old orörd, kräver 0 input.\n\nNästa steg: tester och dokumentation.  ';
+  const sent = await callTool({ name: 'send_message', arguments: { to: 'worker', text } }, { PIS_NET_SOCKET: path.join(sender.directory, 'net.sock') });
+  assert.equal(sent.isError, false);
+  assert.equal(pendingMessages(store, projects.worker)[0].message.text, text);
+  const received = await callTool({ name: 'receive_messages', arguments: {} }, { PIS_NET_SOCKET: path.join(receiver.directory, 'net.sock') });
+  const block = received.content[0].text;
+  assert.ok(block.endsWith(`\n${text}\n--- end of messages`));
+  assert.equal(hookOutput('PostToolUse', block).hookSpecificOutput.additionalContext, block);
+  assert.equal(hookOutput('Stop', block).reason, block);
+  assert.match(NETWORK_TOOLS.find(tool => tool.name === 'send_message').properties.text.description, /spaces between words/);
+});
+
+test('full-size escaped Unicode messages survive MCP and multi-message hook responses', async t => {
+  const { store, projects } = await setup(t);
+  const sender = await startNetworkServer(projects.boss, store);
+  const receiver = await startNetworkServer(projects.worker, store);
+  t.after(() => Promise.all([sender.close(), receiver.close()]));
+  const env = { PIS_NET_SOCKET: path.join(sender.directory, 'net.sock') };
+  const workerEnv = { PIS_NET_SOCKET: path.join(receiver.directory, 'net.sock') };
+  const prefix = 'Mellanslag åäö 😀!\n';
+  const text = prefix + '"\\'.repeat(Math.floor((NETWORK_LIMITS.textBytes - Buffer.byteLength(prefix)) / 2));
+  assert.equal(Buffer.byteLength(text), NETWORK_LIMITS.textBytes);
+  const send = () => callTool({ name: 'send_message', arguments: { to: 'worker', text } }, env);
+  for (let i = 0; i < NETWORK_LIMITS.receiveMax; i++) assert.equal((await send()).isError, false);
+  const received = await callTool({ name: 'receive_messages', arguments: {} }, workerEnv);
+  assert.equal(received.isError, false);
+  assert.equal(received.content[0].text.split(text).length - 1, NETWORK_LIMITS.receiveMax);
+  for (let i = 0; i < NETWORK_LIMITS.receiveMax; i++) assert.equal((await send()).isError, false);
+  const hook = await runHook('PostToolUse', workerEnv);
+  assert.equal(hook.status, 0, hook.stderr);
+  const block = JSON.parse(hook.stdout).hookSpecificOutput.additionalContext;
+  assert.equal(block.split(text).length - 1, NETWORK_LIMITS.receiveMax);
+  assert.equal(pendingMessages(store, projects.worker).length, 0);
+  assert.throws(() => sendMessage(store, projects.boss, { to: 'worker', text: text + 'å' }), /too long/);
 });
 
 test('launch mounts the per-launch network socket read-only and exposes it to the Pi extension and Claude MCP config', async t => {
@@ -201,6 +364,48 @@ test('launch mounts the per-launch network socket read-only and exposes it to th
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { saveClaudeToken } from '../src/claude-code.js';
+
+test('startup rebuilds the prompt from atomic claim winners, excluding messages recalled after the initial read', async t => {
+  const { store, projects, dir } = await setup(t);
+  const worker = { ...store.load(projects.worker.id), agent: 'claude', credentials: { env: [] } };
+  await store.save(worker, store.load(projects.worker.id));
+  await saveClaudeToken(store, `sk-ant-oat01-${'x'.repeat(40)}`);
+  const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
+  const log = path.join(dir, 'startup-runs.jsonl');
+  fs.writeFileSync(path.join(bin, 'podman'), `#!${process.execPath}
+    const fs = require('fs'), args = process.argv.slice(2);
+    if (args[0] === 'info') console.log(JSON.stringify({host:{security:{rootless:true,selinuxEnabled:false},serviceIsRemote:false}}));
+    else if (args[0] === 'run') fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
+    else if (args[0] === 'container') process.exitCode = 1;
+  `, { mode: 0o700 });
+  const savedPath = process.env.PATH, savedPrune = process.env.PIS_AUTO_PRUNE;
+  process.env.PATH = `${bin}:${savedPath}`; process.env.PIS_AUTO_PRUNE = '0';
+  t.after(() => {
+    process.env.PATH = savedPath;
+    if (savedPrune === undefined) delete process.env.PIS_AUTO_PRUNE; else process.env.PIS_AUTO_PRUNE = savedPrune;
+  });
+  const rename = fs.renameSync;
+  let target;
+  const mock = t.mock.method(fs, 'renameSync', (source, destination) => {
+    if (source.endsWith(`/${target}.json`) && destination.includes('/archive/'))
+      assert.equal(recallMessage(store, projects.boss, target).status, 'recalled');
+    return rename(source, destination);
+  });
+  try {
+    for (const keepOne of [true, false]) {
+      target = sendMessage(store, projects.boss, { to: 'worker', text: 'DO NOT DELIVER recalled text' }).id;
+      if (keepOne) sendMessage(store, projects.boss, { to: 'worker', text: 'KEEP this request' });
+      await launch(store, worker, { action: 'run', mode: 'pi', fresh: true, args: [], cwd: worker.root });
+    }
+  } finally { mock.mock.restore(); }
+  const runs = fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(runs.length, 2);
+  assert.ok(!JSON.stringify(runs).includes('DO NOT DELIVER'));
+  const prompt = runs[0].find(arg => arg.startsWith('[pis-network'));
+  assert.match(prompt, /1 message from other agents/);
+  assert.match(prompt, /KEEP this request/);
+  assert.ok(!runs[1].some(arg => arg.startsWith('[pis-network')), 'all recalled: no empty or stale startup prompt');
+});
 
 test('queued messages become one marked start prompt for a Claude launch, only when the user gave no prompt', async t => {
   const { store, projects, dir } = await setup(t);
@@ -350,7 +555,7 @@ test('Pi extension starts the push loop only when enabled, steering into a worki
   };
   t.after(() => { delete process.env.PIS_NET_SOCKET; delete process.env.PIS_NET_PUSH; });
   const off = await run(false);
-  assert.deepEqual(off.registered, ['send_message', 'receive_messages', 'list_peers']);
+  assert.deepEqual(off.registered, ['list_sent_messages', 'recall_message', 'send_message', 'receive_messages', 'list_peers']);
   assert.equal(off.handlers.session_start, undefined);
   const on = await run(true);
   assert.equal(typeof on.handlers.session_start, 'function');
@@ -408,7 +613,6 @@ test('Claude hook delivers queued messages as untrusted context at each boundary
 });
 
 import { startWakeWatcher, formatWakeNotice } from '../src/network.js';
-import { launch } from '../src/container.js';
 
 test('server tracks idle/busy reports from the hook; invalid states are refused', async t => {
   const { store, projects } = await setup(t);
