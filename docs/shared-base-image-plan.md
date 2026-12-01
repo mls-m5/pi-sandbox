@@ -1,40 +1,79 @@
-# Shared program image with separate agent containers
+# Shared environments: one image for many projects
 
-Status: **requested direction, not implemented**. The user asked to record this and defer implementation until their model tokens refill. Do not start implementation, builds, package installation or automatic continuation on the strength of this note; wait for the user to resume.
+Status: **design agreed with the user, not implemented**. No command, configuration field, build or cleanup described here exists yet. Implement in small verified steps (see the end) and keep this document as the contract.
 
-## Agreed direction
+## Goal and why
 
-Use one common, versioned Podman image for the installed program environment, while retaining a **separate running container per agent/project**:
+Several projects with near-identical image configurations each get their own image, and old versions plus build-cache layers accumulate until the disk fills (host snapshot: 424 images, ~39 GB, root filesystem 100% full). Running containers are cheap (a thin writable layer over the image, removed with `--rm`); the cost is **divergent images, retained old versions, dangling build layers and large toolchains baked into layers**.
+
+Direction: **one image per environment, still one container per agent.** Agents never share a running container: each keeps its own sandbox home, sessions, proxy capability, project lock and mounts. Sharing a container would break the locks and isolation for a negligible saving.
+
+## Environments
+
+A host-level, named environment holds what is today the project `image` section plus shared folders:
 
 ```text
-Shared pis program image
-  ├─ Agent A: separate container, project mounts and persistent agent state
-  ├─ Agent B: separate container, project mounts and persistent agent state
-  └─ Agent C: separate container, project mounts and persistent agent state
+$PIS_HOME/environments/<name>/
+  environment.json   packages, extensions, extraInstructions, shared folders, owners
+  history.jsonl      who added what and when (approved changes only)
+  shared/<folder>/   shared tool folders (see below)
+image tags: localhost/pis-env-<name>:<fingerprint>
 ```
 
-Manage the common apt package list through an explicit host-side edit workflow. `pis --edit-base` was suggested as a possible command name, **not an existing command or finalized interface**. Prefer deliberately configured common dependencies over accumulating different program images per project. Do not combine all agents into one running container, install packages directly on the host, or switch to Bubblewrap as part of this work.
+- A project opts in with `"environment": "<name>"` and then has **no own `image` section** (rejected by validation). No per-project exceptions in the first version; a project needing something else uses another environment or stays on its own image.
+- Projects without the field keep today's per-project image unchanged. Migration is explicit only, never automatic.
+- **Pi and Claude share the image**: an environment always contains both Pi and official Claude Code (a few hundred MB once, instead of separate Pi/Claude images). Agent state, credentials and proxies remain separate per project and agent as today.
+- Suggested commands (names not final): `pis --env-new NAME [--from PROJECT]`, `pis --env-edit NAME`, `pis --env-list` (environments, owners, followers, image versions, disk use), `pis --env-use NAME` / `--env-leave` for the current project.
 
-## Preserve the existing boundaries
+A typical machine has a few broad environments (e.g. one `cpp` per computer) rather than one per project.
 
-- Project files, writable container layers, agent state, provider proxy capabilities and lifecycle/project locks remain separate. No extra mounts of host home, credentials, SSH agents or Podman sockets.
-- Updating the common package configuration builds a new immutable image version. Existing running containers keep their image; only subsequent starts use a verified new version. Never mutate a live shared program filesystem or automatically restart agents.
-- No shared provider auth/state between projects. Experimental Claude's separate real-token state remains a distinct credential boundary; whether Pi/Claude need different common runtime images must be decided explicitly.
-- Existing explicit per-project package lists, custom RUN instructions, extension choices and credential settings must not be silently overwritten. Decide and document migration/override semantics before changing defaults. Do not erase project requirements to force one image.
-- Host approval remains required for sandbox-proposed apt changes. Adding packages to a globally used base affects more projects than today's project-local approvals; review/edit the approval scope explicitly before enabling such proposals. Editing global packages must not grant arbitrary host-command execution.
+## Owners and followers
 
-## Storage motivation and limits
+`environment.json` lists **owners** (project IDs). Several unrelated projects can be owners of the same environment.
 
-Host evidence from the reported build failure: the root/HOME/Podman filesystem was 100% full, with about 859 MiB available; inode use was 34%. Podman reported 424 images, 11 active images and approximately 39 GB image usage. These numbers are a diagnostic snapshot, not a measurement of reclaimable bytes or all disk usage. The failed build hit a closed pipe while saving an apt layer; lack of free space is the leading explanation, not proof of overlay corruption.
+- **Owners** get `request_apt_packages` as today. An approved change updates the shared environment for **all** its projects. The host approval dialog must say so explicitly: environment name and the number/names of affected projects. Changes stay additive and typed (package names only); the approval still happens on the host after the requesting container stopped, with a fresh two-digit code. `history.jsonl` records the approved packages and requesting project, so the user can later review and remove packages with `pis --env-edit`.
+- **Followers** do not get the apt tool. If they need something they send an ordinary message to an owner through the existing [message network](network.md) (untrusted data, no approval authority). An owner may then make the request itself.
+- Owner edits use the existing registry lock/stale-config check, now on the environment file. Two owners requesting concurrently: the second save fails on the stale check rather than overwriting; the user retries.
+- Trade-off accepted by the user: a broad shared package set grows over time and one owner's addition affects everybody. Mitigated by history, explicit editing and the "affects N projects" approval text, not by per-project exceptions.
 
-Podman already shares immutable image layers between containers. The goal is to reduce divergent package recipes and retained old builds, **not** to eliminate per-agent isolation or promise that all disk usage disappears. The current [image-storage optimization](image-storage.md) already reorders common runtime layers; review it before duplicating that work. Old versions, build cache and writable layers still consume space even with a common image.
+## Shared tool folders
 
-## Questions for implementation after the user resumes
+For large toolchains (emscripten, SDKs) that should not be image layers:
 
-1. Define host-global configuration location, validation/editor schema, and explicit migration/opt-in semantics.
-2. Decide common runtime/package ownership and how existing project exceptions are represented. A single common apt list does not automatically make differing extensions/custom instructions share the entire final image.
-3. Specify version/fingerprint selection, build failure behavior, compatibility with managed updates/rollback, and next-start activation without interrupting running work.
-4. Keep build/free-space checks and conservative cleanup policies. Never use `podman system reset`, delete graph storage/state, or sweep unrelated images/volumes to make the new layout appear effective.
-5. Test shared image identity/layers with separate mounts/state/locks and preservation of explicit settings. Measure **physical allocated storage** on a host with sufficient free space; fake-engine tests and virtual image sizes cannot establish real savings.
+- Declared in the environment, e.g. `"shared": [{ "name": "tools", "path": "/pis/tools" }]`, backed by the pis-managed host directory `$PIS_HOME/environments/<name>/shared/tools` (a bind mount; plain host directories are easier to inspect and clean than anonymous Podman volumes). SELinux: shared `,z` label.
+- **Owners mount it read-write, followers read-only.** Owners download/install into it from inside their sandbox; no image rebuild needed and every agent sees it at once.
+- The image sources `/pis/tools/*/env.sh` from bash startup (login and interactive shells, and the agent's tool shells), so a toolchain sets its own `PATH`/variables (e.g. `EMSDK`) by shipping an `env.sh`. Only files on these declared mounts are shared; homes, dotfiles, sessions and histories stay per agent.
+- Not a credential channel: never mount host home, auth, SSH or Podman sockets this way, and validate paths like existing `mounts` (no overlap with pis storage, reserved container paths or project roots). Concurrent writes by several owners are the owners' responsibility (one subfolder per tool recommended); pis does not lock tool installs.
 
-No new command, migration, image build, host cleanup or verification result is claimed by this plan.
+## Restart to pick up a new version
+
+- New tool `restart_sandbox` (Pi extension and Claude MCP, image-owned). It needs no approval because it grants nothing: the host stops this agent's container, verifies it is gone and starts it again with `--continue` on the **current** environment image, reusing the existing apt/Git restart and Claude wake paths. One short fixed continuation notice; no prompt replay. Bounded (e.g. at most once per few minutes) so a model cannot loop.
+- When an environment image changes, running followers keep their old image and receive one short host notice ("environment cpp has a new version; call restart_sandbox when convenient"). Never auto-restart a working agent.
+- The owner whose request was approved restarts automatically as today.
+
+## More aggressive cleanup
+
+Today `--prune` keeps the configured image plus one older version per project, only touches images older than a day and removes tags with `rmi --no-prune`. That leaves their **untagged parent build layers** behind, and nothing in pis removes them. That is probably a significant part of the disk growth. Planned:
+
+1. **Label pis builds**: `LABEL pis.owned=1` (and `pis.environment=<name>`) directly after `FROM`, so every intermediate `--layers` image carries the label. This changes fingerprints once (one rebuild per project/environment).
+2. **Per environment keep only** the current image, images used by any container (running or stopped), and optionally one previous version for rollback (configurable: `keepPrevious: 0|1`). Drop the 24-hour minimum for images superseded by a successful newer build.
+3. **Remove dangling pis-owned layers**: after removing tags, run a filtered dangling-image prune limited to `label=pis.owned=1`, never a global `podman image prune`/`system prune`, never foreign images, volumes, Buildah workspaces in use or the base Node image while a pis image still uses it.
+4. **Retire per-project images** of projects that moved to an environment (their old `localhost/pis-<id>:*` tags become eligible once unused).
+5. `pis --prune --dry-run` lists tags/layers and an estimate of what would be removed; `pis --env-list` shows per-environment usage. Measure real allocated bytes on the host before/after (virtual image sizes are not physical savings).
+
+Still forbidden: `podman system reset`, deleting graph storage, sweeping unlabeled layers or other users' images, deleting state/toolchain folders.
+
+## Preserved boundaries
+
+Host approval for apt (now environment-scoped), exact-commit Git push, separate credentials/proxies, Claude token only in the host proxy, project locks and per-agent state, no host home/agent/engine sockets. Managed updates (`pis --updates`) must become environment-aware before environments are released; until then, environments use declared baselines only.
+
+## Implementation steps
+
+1. Environment storage/validation, `--env-new/--env-edit/--env-list/--env-use`, launch with the environment image (Pi+Claude), followers without the apt tool. Tests with fake Podman.
+2. Owner approval scoped to the environment, history file, approval text with affected projects, follower notices.
+3. Shared tool folders with owner rw/follower ro and `env.sh` sourcing.
+4. `restart_sandbox` for Pi and Claude.
+5. Labelled builds and the stricter environment-aware prune with dangling pis-layer removal.
+6. Host verification: real build, two projects on one image, physical disk measurement before/after, emscripten in a shared folder.
+
+Open (decide during implementation): exact command names; whether `keepPrevious` defaults to 0 or 1; how environment changes interact with managed updates.
