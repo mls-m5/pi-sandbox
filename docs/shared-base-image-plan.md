@@ -36,6 +36,21 @@ A typical machine has a few broad environments (e.g. one `cpp` per computer) rat
 - Owner edits use the existing registry lock/stale-config check, now on the environment file. Two owners requesting concurrently: the second save fails on the stale check rather than overwriting; the user retries.
 - Trade-off accepted by the user: a broad shared package set grows over time and one owner's addition affects everybody. Mitigated by history, explicit editing and the "affects N projects" approval text, not by per-project exceptions.
 
+## Package needs: marking packages as no longer needed
+
+Every package added to an environment records **which projects need it** (claims) in `environment.json`, so packages nobody uses can be removed for everybody.
+
+- An approved install request automatically records the requesting project as a claimant.
+- Three image-owned tools for **all** agents in the environment (owners and followers), bookkeeping only, no host approval because nothing is installed or removed:
+  - `list_environment_packages()`: environment packages with their claimants and which have none.
+  - `mark_packages_needed(packages)`: this project relies on these existing packages (e.g. one an owner installed for someone else).
+  - `mark_packages_unneeded(packages)`: this project no longer needs them; removes only its own claim.
+  Only names already in the environment list are accepted (same validation as apt requests); the host fixes the sender's project, an agent cannot change other projects' claims. Bounded (max 10 names per call, rate limited).
+- Tool instructions (also in the `request_apt_packages` description): claim packages you depend on, and when a task no longer needs a package, mark it unneeded instead of leaving it. Do not mark packages unneeded on behalf of others.
+- **Removal is never automatic.** A package with zero claims is only a *candidate*: `pis --env-list` and the host approval/edit flow show unclaimed packages, and the user removes them with `pis --env-edit` or an explicit host prompt (fresh confirmation, "affects N projects"). Agents may forget to claim, so an unclaimed package can still be in use; the user decides. The next build rebuilds without it, and running agents get the usual new-version notice.
+- Packages present when an environment is created or migrated have **unknown** claimants (shown as such, not as unneeded) until a project claims them or the user decides.
+- Base image tools (bash, git, ripgrep, CA certificates, Pi, Claude) are not tracked or removable this way. Shared tool folders are not tracked in the first version.
+
 ## Shared tool folders
 
 For large toolchains (emscripten, SDKs) that should not be image layers:
@@ -70,7 +85,7 @@ Host approval for apt (now environment-scoped), exact-commit Git push, separate 
 ## Implementation steps
 
 1. Environment storage/validation, `--env-new/--env-edit/--env-list/--env-use`, launch with the environment image (Pi+Claude), followers without the apt tool. Tests with fake Podman.
-2. Owner approval scoped to the environment, history file, approval text with affected projects, follower notices.
+2. Owner approval scoped to the environment, history file, approval text with affected projects, follower notices, package claims and the needed/unneeded/list tools with host-approved removal of unclaimed packages.
 3. Shared tool folders with owner rw/follower ro and `env.sh` sourcing.
 4. `restart_sandbox` for Pi and Claude.
 5. Labelled builds and the stricter environment-aware prune with dangling pis-layer removal.
