@@ -72,6 +72,9 @@ function registeredProjects(store) {
         id: raw.id,
         root: raw.root,
         network: raw.network,
+        ...(typeof raw.environment === 'string' && NETWORK_PATTERN.test(raw.environment)
+          ? { environment: raw.environment }
+          : {}),
         agent: raw.agent === 'claude' ? 'claude' : 'pi',
         ...(typeof raw.name === 'string' && NAME_PATTERN.test(raw.name) ? { name: raw.name } : {}),
       });
@@ -82,15 +85,66 @@ function registeredProjects(store) {
   return projects;
 }
 
-export function peersOf(store, config) {
+// An environment with "messages": "owners" lets its followers exchange messages only with that
+// environment's owners (both directions). Read leniently like project files, but fail closed: an
+// unreadable environment restricts its members and has no owners.
+function environmentPolicy(store, name, cache) {
+  if (!cache.has(name)) {
+    let policy;
+    try {
+      const raw = readJson(path.join(store.root, 'environments', name, 'environment.json'));
+      const owners = Array.isArray(raw?.owners) ? raw.owners.filter((id) => ID_PATTERN.test(id)) : [];
+      policy = { restricted: raw?.messages === 'owners', owners: new Set(owners) };
+      if (raw?.messages !== undefined && !['all', 'owners'].includes(raw.messages))
+        policy = { restricted: true, owners: new Set() };
+    } catch {
+      policy = { restricted: true, owners: new Set() };
+    }
+    cache.set(name, policy);
+  }
+  return cache.get(name);
+}
+
+/** The owners a project may talk to, or undefined when it is not restricted. */
+function restrictedTo(store, project, cache) {
+  if (!project.environment) return undefined;
+  const policy = environmentPolicy(store, project.environment, cache);
+  if (!policy.restricted || policy.owners.has(project.id)) return undefined;
+  return policy.owners;
+}
+
+function mayExchange(store, a, b, cache) {
+  const forA = restrictedTo(store, a, cache);
+  const forB = restrictedTo(store, b, cache);
+  return (!forA || forA.has(b.id)) && (!forB || forB.has(a.id));
+}
+
+function networkMembers(store, config) {
   assert(config.network, 'This project is not in a message network.');
-  return registeredProjects(store).filter(
-    (project) => project.network === config.network && project.id !== config.id,
-  );
+  const all = registeredProjects(store).filter((project) => project.network === config.network);
+  // Use the saved environment, so an edit applies without restarting the agent.
+  const self = all.find((project) => project.id === config.id) || {
+    id: config.id,
+    ...(config.environment ? { environment: config.environment } : {}),
+  };
+  return { self, others: all.filter((project) => project.id !== config.id) };
+}
+
+export function peersOf(store, config) {
+  const { self, others } = networkMembers(store, config);
+  const cache = new Map();
+  return others.filter((project) => mayExchange(store, self, project, cache));
 }
 
 function resolvePeer(store, config, selector) {
   const peer = peersOf(store, config).find((p) => p.id === selector || p.name === selector);
+  if (!peer) {
+    const { others } = networkMembers(store, config);
+    assert(
+      !others.some((p) => p.id === selector || p.name === selector),
+      `Messages to "${String(selector).slice(0, 64)}" are not allowed: in this environment followers exchange messages only with its owners. Use list_peers.`,
+    );
+  }
   assert(
     peer,
     `Unknown recipient "${String(selector).slice(0, 64)}". Use list_peers; messages only reach projects in network ${config.network}.`,
@@ -150,6 +204,15 @@ export function sendMessage(store, config, { to, text, reply_to: replyTo } = {},
   assert(!CONTROL.test(text), 'Message contains control characters.');
   const recipient = resolvePeer(store, config, to);
   const reply = replyTo === undefined ? config : resolvePeer(store, config, replyTo);
+  // The recipient must be allowed to answer reply_to (owners-only environments).
+  if (reply.id !== config.id)
+    assert(
+      reply.id === recipient.id ||
+        peersOf(store, { id: recipient.id, network: config.network, environment: recipient.environment }).some(
+          (p) => p.id === reply.id,
+        ),
+      `${label(recipient)} is not allowed to message ${label(reply)}: in this environment followers exchange messages only with its owners.`,
+    );
   const sends = recentSends(store, config, now);
   assert(
     sends.length < NETWORK_LIMITS.perSenderPerHour,

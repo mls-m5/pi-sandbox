@@ -12,7 +12,7 @@ import { DEFAULT_EXTENSIONS, extensionManifest } from './extensions.js';
 import { assert, privateDir, readJson, writeJson } from './util.js';
 
 export const ENVIRONMENT_PATTERN = NETWORK_PATTERN;
-const KEYS = ['$comment', 'version', 'name', 'owners', 'image', 'extensions'];
+const KEYS = ['$comment', 'version', 'name', 'owners', 'messages', 'image', 'extensions'];
 const COMMENT =
   'Shared pis environment. Edit with pis --env-edit NAME. image/extensions apply to every project using it; owners may request apt packages for all of them.';
 
@@ -52,6 +52,10 @@ export function validateEnvironment(env, name) {
       new Set(env.owners).size === env.owners.length,
     'owners must be a list of distinct project IDs.',
   );
+  assert(
+    ['all', 'owners'].includes(env.messages),
+    'messages must be "all" (any peer in the message network) or "owners" (followers only reach owners).',
+  );
   validateImage(env.image, 'image');
   extensionManifest(env.extensions);
   return env;
@@ -62,6 +66,7 @@ export function completeEnvironment(env) {
     $comment: COMMENT,
     version: 1,
     owners: [],
+    messages: 'all',
     ...env,
     image: { packages: [], extraInstructions: [], ...env.image },
     extensions: env.extensions ?? DEFAULT_EXTENSIONS,

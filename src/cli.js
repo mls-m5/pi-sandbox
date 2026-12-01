@@ -738,6 +738,7 @@ export async function main(argv = process.argv.slice(2)) {
             owners: users.filter((p) => env.owners.includes(p.id)).map(label),
             followers: users.filter((p) => !env.owners.includes(p.id)).map(label),
             ownersNotUsing: env.owners.filter((id) => !users.some((p) => p.id === id)),
+            messages: env.messages,
             packages: env.image.packages,
             extensions: env.extensions,
           };

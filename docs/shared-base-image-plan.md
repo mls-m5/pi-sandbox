@@ -33,6 +33,7 @@ A typical machine has a few broad environments (e.g. one `cpp` per computer) rat
 
 - **Owners** get `request_apt_packages` as today. An approved change updates the shared environment for **all** its projects. The host approval dialog must say so explicitly: environment name and the number/names of affected projects. Changes stay additive and typed (package names only); the approval still happens on the host after the requesting container stopped, with a fresh two-digit code. `history.jsonl` records the approved packages and requesting project, so the user can later review and remove packages with `pis --env-edit`.
 - **Followers** do not get the apt tool. If they need something they send an ordinary message to an owner through the existing [message network](network.md) (untrusted data, no approval authority). An owner may then make the request itself.
+- **Implemented:** `"messages": "owners"` in the environment restricts followers to messaging the owners only (both directions, host-enforced; see [environments.md](environments.md)).
 - Owner edits use the existing registry lock/stale-config check, now on the environment file. Two owners requesting concurrently: the second save fails on the stale check rather than overwriting; the user retries.
 - Trade-off accepted by the user: a broad shared package set grows over time and one owner's addition affects everybody. Mitigated by history, explicit editing and the "affects N projects" approval text, not by per-project exceptions.
 

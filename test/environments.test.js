@@ -10,6 +10,7 @@ import { parse } from '../src/cli.js';
 import { imagePlan, launchArgs } from '../src/container.js';
 import { formatAptApproval, startAptRequestServer } from '../src/apt-requests.js';
 import { handle } from '../src/runtime/claude-host-mcp.mjs';
+import { listPeers, sendMessage } from '../src/network.js';
 import {
   addEnvironmentPackages,
   createEnvironment,
@@ -41,7 +42,7 @@ async function fixture(t, names = ['alpha', 'beta']) {
 }
 
 test('environment files are validated strictly', () => {
-  const env = { version: 1, name: 'cpp', owners: [], image: { packages: [], extraInstructions: [] }, extensions: [] };
+  const env = { version: 1, name: 'cpp', owners: [], messages: 'all', image: { packages: [], extraInstructions: [] }, extensions: [] };
   validateEnvironment(env, 'cpp');
   assert.throws(() => validateEnvironment({ ...env, extra: 1 }, 'cpp'), /Unknown environment field/);
   assert.throws(() => validateEnvironment({ ...env, name: 'Bad Name' }), /lowercase/);
@@ -50,6 +51,8 @@ test('environment files are validated strictly', () => {
   assert.throws(() => validateEnvironment({ ...env, image: { packages: ['rm -rf'], extraInstructions: [] } }), /Invalid apt package/);
   assert.throws(() => validateEnvironment({ ...env, image: { packages: [], extraInstructions: ['FROM x'] } }), /RUN/);
   assert.throws(() => validateEnvironment({ ...env, extensions: ['https://evil'] }), /extension source/);
+  assert.throws(() => validateEnvironment({ ...env, messages: 'none' }), /messages must be/);
+  validateEnvironment({ ...env, messages: 'owners' });
 });
 
 test('creating from a project copies its recipe and makes it the owner', async (t) => {
@@ -186,4 +189,36 @@ test('CLI: env-new --from, env-use, env-list, show, launch image and env-leave',
   const rebuildDefaults = invoke('alpha', ['--rebuild-defaults']);
   assert.notEqual(rebuildDefaults.status, 0);
   assert.match(rebuildDefaults.stderr, /pis --env-edit cpp/);
+});
+
+test('messages "owners": followers only exchange messages with their environment owners', async (t) => {
+  const { store, projects } = await fixture(t, ['boss', 'helper', 'worker', 'outsider']);
+  const join = async (name, extra) => {
+    const current = store.load(projects[name].id);
+    const updated = { ...current, network: 'team', ...extra };
+    await store.save(updated, current);
+    projects[name] = store.load(projects[name].id);
+  };
+  for (const name of ['boss', 'helper', 'worker']) await join(name, { environment: 'cpp' });
+  await join('outsider', {});
+  const env = await createEnvironment(store, 'cpp');
+  const owned = await saveEnvironment(store, { ...env, owners: [projects.boss.id] }, env);
+  const peers = (name) => listPeers(store, projects[name]).map((p) => p.name).sort();
+  // Default "all": everybody in the network sees everybody.
+  assert.deepEqual(peers('helper'), ['boss', 'outsider', 'worker']);
+  await saveEnvironment(store, { ...owned, messages: 'owners' }, owned);
+  assert.deepEqual(peers('helper'), ['boss']);
+  assert.deepEqual(peers('worker'), ['boss']);
+  assert.deepEqual(peers('boss'), ['helper', 'outsider', 'worker']);
+  assert.deepEqual(peers('outsider'), ['boss']);
+  assert.throws(() => sendMessage(store, projects.helper, { to: 'worker', text: 'hi' }), /not allowed: in this environment followers exchange messages only with its owners/);
+  assert.throws(() => sendMessage(store, projects.outsider, { to: 'helper', text: 'hi' }), /not allowed/);
+  assert.throws(() => sendMessage(store, projects.boss, { to: 'helper', text: 'hi', reply_to: 'worker' }), /not allowed/);
+  assert.throws(() => sendMessage(store, projects.helper, { to: 'nobody', text: 'hi' }), /Unknown recipient/);
+  assert.equal(sendMessage(store, projects.helper, { to: 'boss', text: 'need cmake' }).to, 'boss');
+  assert.equal(sendMessage(store, projects.boss, { to: 'worker', text: 'done' }).to, 'worker');
+  // A broken environment file fails closed for its members.
+  fs.writeFileSync(path.join(store.root, 'environments', 'cpp', 'environment.json'), '{broken');
+  assert.deepEqual(peers('boss'), []); // owners unknown: every member is isolated
+  assert.deepEqual(peers('helper'), []);
 });
