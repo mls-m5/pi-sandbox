@@ -45,6 +45,12 @@ export const PROJECT_SCHEMA = {
       description:
         'Claude only: refresh attribution.commit/pr as empty strings and attribution.sessionUrl as false in sandbox user settings before each launch. Set false to leave settings untouched; previously written values remain until you edit sandbox Claude settings.',
     },
+    hostGitIdentity: {
+      type: 'boolean',
+      default: true,
+      description:
+        'Give the sandbox the host global Git user.name/user.email as lowest-precedence defaults, refreshed at each launch. A sandbox ~/.gitconfig or repository setting overrides them. Nothing else from the host Git configuration is copied. Set false to disable.',
+    },
     networkPush: {
       type: 'boolean',
       default: true,

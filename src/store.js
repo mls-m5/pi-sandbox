@@ -126,6 +126,7 @@ export class Store {
         for (const key of [
           'agent',
           'claudeDisableAttribution',
+          'hostGitIdentity',
           'network',
           'networkPush',
           'networkWake',

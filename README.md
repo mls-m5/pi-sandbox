@@ -489,7 +489,7 @@ Real-container coverage includes package/custom instruction builds, absolute wor
 - [Local RPC adapter, bounded text views and verification](docs/pi-rpc.md)
 - [User-approved apt and host Git operations](docs/host-actions.md)
 - [Agent message network between projects (experimental)](docs/network.md)
-- [Planned host Git identity defaults](docs/git-identity-plan.md)
+- [Host Git identity defaults](docs/git-identity.md)
 - [Known issues and resolved CNI warning](docs/known-issues.md)
 - [GNOME Codex quota indicator](gnome-codex-usage/README.md)
 - [API proxy: API-key profiles, local Ollama, OAuth, and security](docs/proxy.md)

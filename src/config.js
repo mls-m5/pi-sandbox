@@ -75,6 +75,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'root',
       'agent',
       'claudeDisableAttribution',
+      'hostGitIdentity',
       'network',
       'networkPush',
       'networkWake',
@@ -111,6 +112,8 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       typeof config.claudeDisableAttribution === 'boolean',
       'claudeDisableAttribution must be true or false.',
     );
+  if (config.hostGitIdentity !== undefined)
+    assert(typeof config.hostGitIdentity === 'boolean', 'hostGitIdentity must be true or false.');
   if (config.networkPush !== undefined)
     assert(typeof config.networkPush === 'boolean', 'networkPush must be true or false.');
   if (config.networkWake !== undefined)
@@ -293,6 +296,7 @@ export function completeConfig(input) {
     version: 1,
     agent: 'pi',
     claudeDisableAttribution: true,
+    hostGitIdentity: true,
     image: {},
     mounts: [],
     credentials: { env: [], proxy: { ...DEFAULT_PROXY, models: [] } },

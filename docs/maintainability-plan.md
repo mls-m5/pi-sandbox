@@ -37,7 +37,7 @@ Remaining host gates include real graphical-browser CSP/cookies/layout/accessibi
 - Preserve explicit package/config choices and approval/cancellation semantics. Never echo secrets, silently enable delegation/spending or add host mounts/credentials to make a test pass.
 - No paid/live inference, Podman builds or image/cache deletion as smoke tests. Runtime/embedded-source changes can require next-start rebuilds; audit before moving them.
 - Prefer behavior assertions. Retain source guards where they enforce security; cosmetic formatting assertions should not be whitespace-sensitive. Review worker test assumptions against existing contracts: fail-fast lock contention is not a promise to queue concurrent mutations, and neither passing nor failing worker receipts are integration authority.
-- Separate requested infrastructure/features remain in [development priorities](development.md#remaining-requested-work--priorities), including TLS/LAN, server isolation, supervisor/remote approvals, host Git identity and deferred shared-base-image design.
+- Separate requested infrastructure/features remain in [development priorities](development.md#remaining-requested-work--priorities), including TLS/LAN, server isolation, supervisor/remote approvals and deferred shared-base-image design.
 
 ## Research informing the plan
 

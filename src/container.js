@@ -29,6 +29,7 @@ import {
 } from './claude-code.js';
 import { schedulePrune } from './prune.js';
 import { prepareGitPush, approveGitPush } from './git-push.js';
+import { GIT_IDENTITY_FILE, prepareGitIdentity } from './git-identity.js';
 import {
   formatMessages,
   formatWakeNotice,
@@ -209,6 +210,7 @@ export function launchArgs(
     aptRequests,
     codexAuto,
     messageNetwork,
+    gitIdentity,
     startupStarted,
     network,
     selinux = false,
@@ -279,6 +281,13 @@ export function launchArgs(
     args.push(
       '--volume',
       `${mount.source}:${mount.source}:${mount.access === 'read-write' ? 'rw' : 'ro'}${sharedLabel}`,
+    );
+  if (gitIdentity)
+    args.push(
+      '--env',
+      `GIT_CONFIG_SYSTEM=${GIT_IDENTITY_FILE}`,
+      '--volume',
+      `${gitIdentity}:${GIT_IDENTITY_FILE}:ro${privateLabel}`,
     );
   if (isClaude)
     args.push('--env', `CLAUDE_CONFIG_DIR=${CONTAINER_HOME}/.claude`, '--env', 'DISABLE_UPDATES=1');
@@ -645,6 +654,7 @@ async function launchOnce(store, config, options) {
             aptRequests,
             codexAuto,
             messageNetwork,
+            gitIdentity: prepareGitIdentity(store, config),
             startupStarted: showProgress ? startupStarted : undefined,
             network: options.network,
             selinux: info.host.security.selinuxEnabled,
