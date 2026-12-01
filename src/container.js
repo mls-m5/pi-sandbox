@@ -31,6 +31,12 @@ import { schedulePrune } from './prune.js';
 import { prepareGitPush, approveGitPush } from './git-push.js';
 import { GIT_IDENTITY_FILE, prepareGitIdentity } from './git-identity.js';
 import {
+  addEnvironmentPackages,
+  environmentDir,
+  environmentProjects,
+  resolveEnvironment,
+} from './environments.js';
+import {
   formatMessages,
   formatWakeNotice,
   markDelivered,
@@ -160,16 +166,33 @@ export function podmanEnvironment(config) {
 
 export async function ensureImage(store, config, { rebuild = false } = {}) {
   const plan = imagePlan(config);
-  const dir = store.projectDir(config.id);
-  const context = path.join(dir, 'build');
+  // Several projects may build one environment at the same time: each build gets its own
+  // private context directory (identical content, same tag), removed afterwards.
+  const dir = config.environment
+    ? environmentDir(store, config.environment)
+    : store.projectDir(config.id);
+  privateDir(dir);
+  const context = config.environment
+    ? fs.mkdtempSync(path.join(dir, 'build-'))
+    : path.join(dir, 'build');
+  try {
+    return await buildPlan(store, config, plan, dir, context, rebuild);
+  } finally {
+    if (config.environment) fs.rmSync(context, { recursive: true, force: true });
+  }
+}
+
+async function buildPlan(store, config, plan, dir, context, rebuild) {
   privateDir(context);
   assert(
     fs.readdirSync(context).every((file) => Object.hasOwn(plan.files, file)),
     `Unexpected files in generated build context: ${context}. Move them elsewhere before building.`,
   );
   atomicWrite(path.join(dir, 'Containerfile'), plan.content);
-  for (const [file, content] of Object.entries(plan.files))
+  for (const [file, content] of Object.entries(plan.files)) {
+    fs.mkdirSync(path.dirname(path.join(context, file)), { recursive: true, mode: 0o700 });
     atomicWrite(path.join(context, file), content);
+  }
   const exists = spawnSync('podman', ['image', 'exists', plan.image], {
     env: podmanEnvironment(config),
   });
@@ -230,7 +253,8 @@ export function launchArgs(
   const isClaude = config.agent === 'claude';
   const claudeProxy = proxy?.provider === 'claude';
   assert(
-    !isClaude || ((!proxy || claudeProxy) && !aptRequests?.gitOnly && !codexAuto),
+    !isClaude ||
+      ((!proxy || claudeProxy) && (!aptRequests?.gitOnly || aptRequests.follower) && !codexAuto),
     'Claude Code does not use Pi proxy/quota sockets or the web Git-only socket.',
   );
   // The Claude subscription proxy is only ever offered to official Claude Code.
@@ -477,6 +501,11 @@ async function launchOnce(store, config, options) {
             options = restartOptions(options, [], CLAUDE_RESUME_NOTICE);
           }
         }
+        // A shared environment supplies image/extensions; storedConfig stays the project file.
+        const resolved = resolveEnvironment(store, config);
+        const { environment } = resolved;
+        config = resolved.config;
+        const follower = resolved.role === 'follower';
         const claudeToken = isClaude && !options.buildOnly ? readClaudeToken(store) : undefined;
         assert(
           !isClaude ||
@@ -499,6 +528,10 @@ async function launchOnce(store, config, options) {
         options.startupProgress?.('checking_engine');
         const info = inspectPodman();
         if (options.addDefaultExtensions) {
+          assert(
+            !environment,
+            `This project uses environment ${config.environment}; edit its extensions with pis --env-edit ${config.environment}.`,
+          );
           const extensions = withDefaultExtensions(config.extensions);
           if (!isDeepStrictEqual(extensions, config.extensions)) {
             const updated = { ...config, extensions };
@@ -510,14 +543,16 @@ async function launchOnce(store, config, options) {
           }
         }
         const { selectUpdateImage, scheduleUpdates } = await import('./updates.js');
-        const managed = options.rebuild ? undefined : await selectUpdateImage(store, config);
+        // Managed updates are per project and not environment-aware yet.
+        const managed =
+          options.rebuild || environment ? undefined : await selectUpdateImage(store, config);
         options.startupProgress?.('preparing_image');
         const plan = managed || (await ensureImage(store, config, options));
         built = Boolean(plan.built);
         progress('Image ready.');
         options.startupProgress?.('image_ready');
         maintenanceReady = true;
-        scheduleUpdates(store, config);
+        if (!config.environment) scheduleUpdates(store, config);
         if (options.installedPackages?.length) {
           assert(
             options.installedPackages.every((pkg) => config.image.packages.includes(pkg)),
@@ -632,7 +667,9 @@ async function launchOnce(store, config, options) {
             1,
             command.indexOf('--') === -1 ? command.length : command.indexOf('--'),
           );
-          if (claudeHostRequests) aptRequests = await startAptRequestServer(config, store);
+          // Environment followers keep Git push proposals but cannot propose packages.
+          if (claudeHostRequests)
+            aptRequests = await startAptRequestServer(config, store, { gitOnly: follower, follower });
           if (networkOn) messageNetwork = await startNetworkServer(config, store);
           if (options.webRpc && options.webGitApproval)
             aptRequests = await startAptRequestServer(config, store, { gitOnly: true });
@@ -646,7 +683,7 @@ async function launchOnce(store, config, options) {
             process.stdout.isTTY &&
             process.stderr.isTTY
           )
-            aptRequests = await startAptRequestServer(config, store);
+            aptRequests = await startAptRequestServer(config, store, { gitOnly: follower, follower });
           const launchOptions = {
             cwd: options.cwd,
             image: plan.image,
@@ -825,11 +862,25 @@ async function launchOnce(store, config, options) {
             }
             return status;
           }
-          if (await approveAptProposal(proposal)) {
-            await applyAptProposal(store, storedConfig, proposal);
-            console.error(
-              `pis: packages added to ${store.configPath(config.id)}. Rebuilding and restarting Pi with the latest session…`,
-            );
+          const affected = environment
+            ? environmentProjects(store.all(), environment.name).map((p) => p.name || p.id)
+            : undefined;
+          if (
+            await approveAptProposal(proposal, {
+              environment: environment && { name: environment.name, projects: affected },
+            })
+          ) {
+            if (environment) {
+              await addEnvironmentPackages(store, environment, proposal.packages);
+              console.error(
+                `pis: packages added to environment ${environment.name} (${affected.length} project${affected.length === 1 ? '' : 's'}). Rebuilding and restarting with the latest session…`,
+              );
+            } else {
+              await applyAptProposal(store, storedConfig, proposal);
+              console.error(
+                `pis: packages added to ${store.configPath(config.id)}. Rebuilding and restarting Pi with the latest session…`,
+              );
+            }
             return { type: RESTART, packages: [...proposal.packages] };
           } else console.error('pis: package request declined; configuration unchanged.');
         }
@@ -843,7 +894,7 @@ async function launchOnce(store, config, options) {
       if (built) schedulePrune(store);
       if (maintenanceReady) {
         const { scheduleUpdates } = await import('./updates.js');
-        scheduleUpdates(store, config);
+        if (!config.environment) scheduleUpdates(store, config);
       }
     });
 }

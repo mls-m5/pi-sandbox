@@ -93,6 +93,18 @@ The subscription token stays on the host and is shared by all Claude projects. C
 
 Real `setup-token` login and real Claude Code use of the socket still need host verification; no live model calls have been made. See [Claude Code setup, security and testing limits](docs/claude-code.md).
 
+## Shared environments
+
+Projects with similar setups can share one image instead of each building their own:
+
+```sh
+pis --env-new cpp --from my-app   # my-app becomes owner
+cd ../other && pis --env-use cpp  # follower; --owner to allow package requests
+pis --env-list
+```
+
+Owners can request apt packages for the whole environment (host approval as usual); followers cannot. See [environments](docs/environments.md).
+
 ## Codex subscription sign-in
 
 For Pi's `openai-codex` provider, sign in on the **host**:

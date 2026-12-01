@@ -24,8 +24,9 @@ export function containerfile(config, { piVersion = PI_VERSION, releaseLock } = 
   const apt = (list) =>
     `RUN apt-get update && apt-get install -y --no-install-recommends ${list.some((pkg) => pkg.includes('=')) ? '--allow-downgrades ' : ''}${list.map(shellQuote).join(' ')} && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*`;
   const cleanNpm = 'rm -rf /tmp/pis-npm-cache /root/.npm';
+  // Environment images always contain Claude so Pi and Claude projects share one image.
   const claudeInstall =
-    config.agent === 'claude'
+    config.agent === 'claude' || config.environment
       ? `RUN npm_config_cache=/tmp/pis-npm-cache npm install -g --ignore-scripts @anthropic-ai/claude-code@${CLAUDE_VERSION} && node /usr/local/lib/node_modules/@anthropic-ai/claude-code/install.cjs && claude --version && ${cleanNpm}\n`
       : '';
   const piInstall = releaseLock
@@ -124,7 +125,9 @@ export function imagePlan(config, { piVersion = PI_VERSION, releaseLock, release
   return {
     content,
     files,
-    image: `localhost/pis-${config.id}:${fingerprint}`,
+    image: config.environment
+      ? `localhost/pis-env-${config.environment}:${fingerprint}`
+      : `localhost/pis-${config.id}:${fingerprint}`,
     fingerprint,
     piVersion,
   };

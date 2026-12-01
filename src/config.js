@@ -64,6 +64,29 @@ export function safeMount(source, { home = os.homedir(), storage }) {
     assert(!overlap(source, storage), `Mount must not expose or overlap pis storage: ${source}`);
 }
 
+/** Image recipe section shared by projects and environments. */
+export function validateImage(image, label = 'image') {
+  object(image, ['packages', 'extraInstructions'], label);
+  strings(image.packages, `${label}.packages`);
+  for (const pkg of image.packages)
+    assert(
+      /^[a-z0-9][a-z0-9+.-]*(?::[a-z0-9]+)?(?:=[a-zA-Z0-9.+:~_-]+)?$/.test(pkg),
+      `Invalid apt package: ${pkg}`,
+    );
+  strings(image.extraInstructions, `${label}.extraInstructions`);
+  for (const instruction of image.extraInstructions) {
+    assert(
+      !/[\n\r]/.test(instruction) && /^RUN\s+\S/.test(instruction) && !/\\\s*$/.test(instruction),
+      'extraInstructions supports single-line RUN instructions only (no trailing continuation).',
+    );
+    assert(
+      !/^RUN\s+--mount\b/.test(instruction),
+      'Build mounts are not supported in extraInstructions.',
+    );
+  }
+  return image;
+}
+
 export function validate(config, { storage, home = os.homedir(), identity, paths = true } = {}) {
   object(
     config,
@@ -76,6 +99,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'agent',
       'claudeDisableAttribution',
       'hostGitIdentity',
+      'environment',
       'network',
       'networkPush',
       'networkWake',
@@ -112,6 +136,11 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       typeof config.claudeDisableAttribution === 'boolean',
       'claudeDisableAttribution must be true or false.',
     );
+  if (config.environment !== undefined)
+    assert(
+      typeof config.environment === 'string' && NETWORK_PATTERN.test(config.environment),
+      'environment must be a lowercase name of letters, digits and dashes (max 32 characters).',
+    );
   if (config.hostGitIdentity !== undefined)
     assert(typeof config.hostGitIdentity === 'boolean', 'hostGitIdentity must be true or false.');
   if (config.networkPush !== undefined)
@@ -142,24 +171,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'Do not edit id or root; use pis --relocate to change the root.',
     );
   }
-  object(config.image, ['packages', 'extraInstructions'], 'image');
-  strings(config.image.packages, 'image.packages');
-  for (const pkg of config.image.packages)
-    assert(
-      /^[a-z0-9][a-z0-9+.-]*(?::[a-z0-9]+)?(?:=[a-zA-Z0-9.+:~_-]+)?$/.test(pkg),
-      `Invalid apt package: ${pkg}`,
-    );
-  strings(config.image.extraInstructions, 'image.extraInstructions');
-  for (const instruction of config.image.extraInstructions) {
-    assert(
-      !/[\n\r]/.test(instruction) && /^RUN\s+\S/.test(instruction) && !/\\\s*$/.test(instruction),
-      'extraInstructions supports single-line RUN instructions only (no trailing continuation).',
-    );
-    assert(
-      !/^RUN\s+--mount\b/.test(instruction),
-      'Build mounts are not supported in extraInstructions.',
-    );
-  }
+  validateImage(config.image);
   object(config.credentials, ['env', 'proxy'], 'credentials');
   strings(config.credentials.env, 'credentials.env');
   assert(

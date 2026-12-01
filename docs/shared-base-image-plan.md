@@ -1,6 +1,6 @@
 # Shared environments: one image for many projects
 
-Status: **design agreed with the user, not implemented**. No command, configuration field, build or cleanup described here exists yet. Implement in small verified steps (see the end) and keep this document as the contract.
+Status: **design agreed with the user; step 1 implemented** (see [environments.md](environments.md) for what exists now). Everything else here is still a plan. Implement in small verified steps (see the end) and keep this document as the contract.
 
 ## Goal and why
 
@@ -71,7 +71,7 @@ For large toolchains (emscripten, SDKs) that should not be image layers:
 Today `--prune` keeps the configured image plus one older version per project, only touches images older than a day and removes tags with `rmi --no-prune`. That leaves their **untagged parent build layers** behind, and nothing in pis removes them. That is probably a significant part of the disk growth. Planned:
 
 1. **Label pis builds**: `LABEL pis.owned=1` (and `pis.environment=<name>`) directly after `FROM`, so every intermediate `--layers` image carries the label. This changes fingerprints once (one rebuild per project/environment).
-2. **Per environment keep only** the current image, images used by any container (running or stopped), and optionally one previous version for rollback (configurable: `keepPrevious: 0|1`). Drop the 24-hour minimum for images superseded by a successful newer build.
+2. **Per environment keep only** the current image, images used by any container (running or stopped), and no previous versions by default (the user decided old versions can simply be rebuilt when needed; an explicit `keepPrevious: 1` may be offered). Drop the 24-hour minimum for images superseded by a successful newer build.
 3. **Remove dangling pis-owned layers**: after removing tags, run a filtered dangling-image prune limited to `label=pis.owned=1`, never a global `podman image prune`/`system prune`, never foreign images, volumes, Buildah workspaces in use or the base Node image while a pis image still uses it.
 4. **Retire per-project images** of projects that moved to an environment (their old `localhost/pis-<id>:*` tags become eligible once unused).
 5. `pis --prune --dry-run` lists tags/layers and an estimate of what would be removed; `pis --env-list` shows per-environment usage. Measure real allocated bytes on the host before/after (virtual image sizes are not physical savings).
@@ -84,11 +84,11 @@ Host approval for apt (now environment-scoped), exact-commit Git push, separate 
 
 ## Implementation steps
 
-1. Environment storage/validation, `--env-new/--env-edit/--env-list/--env-use`, launch with the environment image (Pi+Claude), followers without the apt tool. Tests with fake Podman.
+1. **Done:** environment storage/validation, `--env-new/--env-edit/--env-list/--env-use`, launch with the environment image (Pi+Claude), followers without the apt tool. Tests with fake Podman.
 2. Owner approval scoped to the environment, history file, approval text with affected projects, follower notices, package claims and the needed/unneeded/list tools with host-approved removal of unclaimed packages.
 3. Shared tool folders with owner rw/follower ro and `env.sh` sourcing.
 4. `restart_sandbox` for Pi and Claude.
 5. Labelled builds and the stricter environment-aware prune with dangling pis-layer removal.
 6. Host verification: real build, two projects on one image, physical disk measurement before/after, emscripten in a shared folder.
 
-Open (decide during implementation): exact command names; whether `keepPrevious` defaults to 0 or 1; how environment changes interact with managed updates.
+Decided: commands `--env-new/--env-edit/--env-list/--env-use [--owner]/--env-leave`; no previous versions kept by default. Open: how environment changes interact with managed updates (refused for environment projects for now).

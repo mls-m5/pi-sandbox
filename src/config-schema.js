@@ -45,6 +45,12 @@ export const PROJECT_SCHEMA = {
       description:
         'Claude only: refresh attribution.commit/pr as empty strings and attribution.sessionUrl as false in sandbox user settings before each launch. Set false to leave settings untouched; previously written values remain until you edit sandbox Claude settings.',
     },
+    environment: {
+      type: 'string',
+      pattern: '^[a-z0-9][a-z0-9-]{0,31}$',
+      description:
+        'Optional shared environment (pis --env-use NAME). Image packages, extraInstructions and extensions then come from the environment (pis --env-edit NAME); this project\'s own image and extensions are kept but unused until pis --env-leave.',
+    },
     hostGitIdentity: {
       type: 'boolean',
       default: true,

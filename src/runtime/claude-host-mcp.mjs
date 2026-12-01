@@ -90,13 +90,19 @@ const networkToolDefinitions = (env) =>
       }))
     : [];
 
+// Shared-environment followers (and web Git-only launches) may propose Git pushes, not packages.
+const hostTools = (env) =>
+  env.PIS_APT_SOCKET
+    ? TOOLS.filter((tool) => env.PIS_HOST_GIT_ONLY !== '1' || tool.action !== 'apt-packages')
+    : [];
+
 export async function callTool(params, env = process.env, stop = stopClaude) {
   if (NETWORK_TOOLS.some((entry) => entry.name === params?.name)) {
     const result = await runNetworkTool(params.name, params.arguments, env.PIS_NET_SOCKET);
     return textResult(result.text, result.isError);
   }
-  const tool = TOOLS.find((entry) => entry.name === params?.name);
-  if (!tool || !env.PIS_APT_SOCKET) return textResult('Unknown or unavailable tool.', true);
+  const tool = hostTools(env).find((entry) => entry.name === params?.name);
+  if (!tool) return textResult('Unknown or unavailable tool.', true);
   const args = params.arguments;
   if (!args || typeof args !== 'object' || Array.isArray(args))
     return textResult('Invalid arguments.', true);
@@ -142,9 +148,11 @@ export async function handle(message, env = process.env, stop = stopClaude) {
   if (method === 'tools/list')
     return reply({
       tools: [
-        ...(env.PIS_APT_SOCKET
-          ? TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
-          : []),
+        ...hostTools(env).map(({ name, description, inputSchema }) => ({
+          name,
+          description,
+          inputSchema,
+        })),
         ...networkToolDefinitions(env),
       ],
     });

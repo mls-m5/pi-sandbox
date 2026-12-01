@@ -43,6 +43,16 @@ import {
   removeLegacyClaudeCredentials,
 } from './claude-code.js';
 import { readTerminalLine } from './terminal-input.js';
+import {
+  createEnvironment,
+  environmentDir,
+  environmentName,
+  environmentProjects,
+  listEnvironments,
+  readEnvironment,
+  resolveEnvironment,
+  saveEnvironment,
+} from './environments.js';
 import { forgetProject } from './forget.js';
 import { readClaudeUsage } from './claude-usage.js';
 import {
@@ -81,6 +91,11 @@ Usage:
   pis [--project ID_OR_NAME] --exec -- PROGRAM [ARGS...]
   pis --new [--name NAME] [--from PROJECT]  # --from copies another project's settings
   pis --list
+  pis --env-new NAME [--from PROJECT] # shared environment; --from copies its image and moves it in
+  pis --env-list                    # environments, owners and followers
+  pis --env-edit NAME               # shared packages/extraInstructions/extensions/owners
+  pis [--project ID_OR_NAME] --env-use NAME [--owner] # join (owners may request packages)
+  pis [--project ID_OR_NAME] --env-leave # back to the project's own image settings
   pis --relocate ID_OR_NAME
   pis --forget ID_OR_NAME           # delete a project's registration, sessions and image tags
   pis [--project ID_OR_NAME] --edit | --check | --show | --build | --rebuild
@@ -213,13 +228,14 @@ No live connection/model test, LAN access or public-custom URL relaxation.
 Never run as root. Mounted files are accessible to the sandbox.
 `;
 
-// Tab-separated: ID, name, root (+ [missing]), network ('-' when none). Columns are only appended.
+// Tab-separated: ID, name, root (+ [missing]), network, environment ('-' when none).
+// Columns are only appended.
 export function formatProjectList(projects, exists = fs.existsSync) {
   return projects.length
     ? projects
         .map(
           (p) =>
-            `${p.id}\t${p.name || '-'}\t${p.root}${exists(p.root) ? '' : ' [missing]'}\t${p.network || '-'}`,
+            `${p.id}\t${p.name || '-'}\t${p.root}${exists(p.root) ? '' : ' [missing]'}\t${p.network || '-'}\t${p.environment || '-'}`,
         )
         .join('\n')
     : 'No registered projects. Run pis --new in a project directory.';
@@ -251,6 +267,9 @@ export function parse(argv) {
         '--login',
         '--logout',
         '--updates',
+        '--env-new',
+        '--env-edit',
+        '--env-use',
       ].includes(key)
     ) {
       const value = equals === -1 ? wrapper[++i] : token.slice(equals + 1);
@@ -266,6 +285,9 @@ export function parse(argv) {
           '--codex-use',
           '--codex-rename',
           '--codex-auto-switch',
+          '--env-new',
+          '--env-edit',
+          '--env-use',
         ].includes(key)
       ) {
         assert(!action, 'Choose only one management action.');
@@ -279,6 +301,9 @@ export function parse(argv) {
         );
         options[property] = value;
       }
+    } else if (key === '--owner' && equals === -1) {
+      assert(!options.owner, 'Repeated option: --owner');
+      options.owner = true;
     } else if (key === '--dry-run' && equals === -1) {
       assert(!options.dryRun, 'Repeated option: --dry-run');
       options.dryRun = true;
@@ -304,6 +329,8 @@ export function parse(argv) {
       [
         '--new',
         '--list',
+        '--env-list',
+        '--env-leave',
         '--edit',
         '--check',
         '--show',
@@ -389,7 +416,12 @@ export function parse(argv) {
     '--wait-claude is only valid for a normal Claude launch.',
   );
   assert(!options.name || action === 'new', '--name is only valid with --new.');
-  assert(!options.from || action === 'new', '--from is only valid with --new.');
+  assert(
+    !options.from || ['new', 'env-new'].includes(action),
+    '--from is only valid with --new or --env-new.',
+  );
+  assert(!options.owner || action === 'env-use', '--owner is only valid with --env-use.');
+  if (['env-new', 'env-edit', 'env-use'].includes(action)) environmentName(options.target);
   assert(
     !options.dryRun || ['prune', 'unlock'].includes(action),
     '--dry-run is only valid with --prune or --unlock.',
@@ -406,6 +438,9 @@ export function parse(argv) {
       ![
         'new',
         'list',
+        'env-new',
+        'env-list',
+        'env-edit',
         'relocate',
         'forget',
         'doctor',
@@ -434,12 +469,17 @@ export function parse(argv) {
   return options;
 }
 
-async function edit(store, original) {
+function edit(store, original) {
+  return editJson(original, {
+    dir: store.projectDir(original.id),
+    save: (candidate) => store.save(candidate, original),
+    saved: store.configPath(original.id),
+  });
+}
+
+async function editJson(original, { dir, save, saved: savedPath }) {
   const [editor, ...editorArgs] = splitCommand(process.env.VISUAL || process.env.EDITOR || 'vim');
-  const draft = path.join(
-    store.projectDir(original.id),
-    `edit-${randomBytes(6).toString('hex')}.json`,
-  );
+  const draft = path.join(dir, `edit-${randomBytes(6).toString('hex')}.json`);
   writeJson(draft, original);
   let saved = false;
   try {
@@ -448,9 +488,9 @@ async function edit(store, original) {
       assert(code === 0, `Editor exited with status ${code}. Draft retained at ${draft}`);
       try {
         const candidate = readJson(draft);
-        await store.save(candidate, original);
+        await save(candidate);
         saved = true;
-        console.log(`Saved ${store.configPath(original.id)}`);
+        console.log(`Saved ${savedPath}`);
         return 0;
       } catch (error) {
         console.error(`pis: ${error.message}`);
@@ -686,6 +726,51 @@ export async function main(argv = process.argv.slice(2)) {
     );
     return 0;
   }
+  if (options.action === 'env-list') {
+    const projects = store.all();
+    console.log(
+      JSON.stringify(
+        listEnvironments(store).map((env) => {
+          const users = environmentProjects(projects, env.name);
+          const label = (p) => p.name || p.id;
+          return {
+            name: env.name,
+            owners: users.filter((p) => env.owners.includes(p.id)).map(label),
+            followers: users.filter((p) => !env.owners.includes(p.id)).map(label),
+            ownersNotUsing: env.owners.filter((id) => !users.some((p) => p.id === id)),
+            packages: env.image.packages,
+            extensions: env.extensions,
+          };
+        }),
+        null,
+        2,
+      ),
+    );
+    return 0;
+  }
+  if (options.action === 'env-new') {
+    const from = options.from ? store.select(cwd, options.from) : undefined;
+    assert(
+      !from?.environment,
+      `${options.from} already uses environment ${from?.environment}; copy that environment with pis --env-edit instead.`,
+    );
+    const env = await createEnvironment(store, options.target, { from });
+    if (from) await store.save({ ...from, environment: env.name }, from);
+    console.log(
+      from
+        ? `Created environment ${env.name} from ${from.name || from.id} (image packages, extraInstructions, extensions). ${from.name || from.id} now uses it as owner; its own image settings are kept but unused.\nOther projects join with pis --env-use ${env.name} [--owner]. Edit with pis --env-edit ${env.name}.`
+        : `Created environment ${env.name} with default packages and extensions and no owners.\nJoin with pis --env-use ${env.name} [--owner]; edit with pis --env-edit ${env.name}.`,
+    );
+    return 0;
+  }
+  if (options.action === 'env-edit') {
+    const original = readEnvironment(store, options.target);
+    return editJson(original, {
+      dir: environmentDir(store, original.name),
+      save: (candidate) => saveEnvironment(store, candidate, original),
+      saved: path.join(environmentDir(store, original.name), 'environment.json'),
+    });
+  }
   if (options.action === 'relocate') {
     const config = await store.relocate(options.target, cwd);
     console.log(`Relocated ${config.id}: ${config.root}`);
@@ -693,7 +778,48 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const selected = store.select(cwd, options.project);
   let config = await store.refresh(selected.id);
+  if (options.action === 'env-use' || options.action === 'env-leave') {
+    const target = options.action === 'env-use' ? options.target : undefined;
+    const next = target ? readEnvironment(store, target) : undefined;
+    const previous = config.environment;
+    // Ownership lives in the environment file; drop it from an environment being left.
+    if (previous && previous !== target) {
+      const old = readEnvironment(store, previous);
+      if (old.owners.includes(config.id))
+        await saveEnvironment(store, { ...old, owners: old.owners.filter((id) => id !== config.id) }, old);
+    }
+    const updated = { ...config };
+    if (target) updated.environment = target;
+    else delete updated.environment;
+    if (previous !== target) await store.save(updated, config);
+    if (next) {
+      const wantOwner = Boolean(options.owner);
+      if (wantOwner !== next.owners.includes(config.id))
+        await saveEnvironment(
+          store,
+          {
+            ...next,
+            owners: wantOwner
+              ? [...next.owners, config.id]
+              : next.owners.filter((id) => id !== config.id),
+          },
+          next,
+        );
+    }
+    console.log(
+      target
+        ? `${config.name || config.id} uses environment ${target} as ${options.owner ? 'owner (may request apt packages for all its projects)' : 'follower (no package requests; ask an owner)'}. Takes effect at the next start; its own image settings are kept but unused.`
+        : previous
+          ? `${config.name || config.id} left environment ${previous} and uses its own image settings again from the next start.`
+          : `${config.name || config.id} does not use an environment.`,
+    );
+    return 0;
+  }
   if (options.action === 'updates') {
+    assert(
+      !config.environment || options.target === 'status',
+      `Managed updates are not available for projects in a shared environment (${config.environment}) yet.`,
+    );
     const result = await updatesAction(store, config, options.target);
     console.log(JSON.stringify(result, null, 2));
     if (['on', 'all'].includes(options.target))
@@ -711,6 +837,9 @@ export async function main(argv = process.argv.slice(2)) {
   if (options.agent) config = { ...config, agent: options.agent };
   if (options.action === 'edit') return edit(store, config);
   validate(config, { storage: store.root });
+  const projectConfig = config;
+  const resolved = resolveEnvironment(store, config);
+  config = resolved.config;
   if (options.action === 'extensions-list') {
     console.log(
       config.extensions.length
@@ -728,7 +857,11 @@ export async function main(argv = process.argv.slice(2)) {
       managedUpdate = null;
     try {
       const state = readUpdateState(store, config.id);
-      if (config.agent === 'pi' && state?.sourceKey === updateSourceKey(config)) {
+      if (
+        !config.environment &&
+        config.agent === 'pi' &&
+        state?.sourceKey === updateSourceKey(config)
+      ) {
         plan = managedPlan(config, state.active);
         managedUpdate = {
           active: state.active,
@@ -760,8 +893,18 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(
       JSON.stringify(
         {
-          config,
+          config: projectConfig,
           configurationFile: store.configPath(config.id),
+          ...(resolved.environment
+            ? {
+                environment: {
+                  name: resolved.environment.name,
+                  role: resolved.role,
+                  image: config.image,
+                  extensions: config.extensions,
+                },
+              }
+            : {}),
           image: plan.image,
           piVersion: plan.piVersion,
           managedUpdate,
@@ -811,7 +954,7 @@ export async function main(argv = process.argv.slice(2)) {
     !options.waitClaude || config.agent === 'claude',
     '--wait-claude needs the Claude agent (--claude or project agent claude).',
   );
-  return launch(store, config, {
+  return launch(store, projectConfig, {
     ...options,
     cwd,
     rebuild: ['rebuild', 'rebuild-defaults'].includes(options.action),

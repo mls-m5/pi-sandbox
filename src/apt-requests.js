@@ -41,7 +41,11 @@ export function validateAptProposal(data, config, store) {
 }
 
 // Only a proposal crosses the socket. The host never accepts an "approve" message.
-export async function startAptRequestServer(config, store, { gitOnly = false } = {}) {
+export async function startAptRequestServer(
+  config,
+  store,
+  { gitOnly = false, follower = false } = {},
+) {
   const directory = fs.mkdtempSync('/tmp/pis-apt-');
   privateDir(directory);
   const socketPath = path.join(directory, 'request.sock');
@@ -97,6 +101,7 @@ export async function startAptRequestServer(config, store, { gitOnly = false } =
   return {
     directory,
     gitOnly,
+    follower: gitOnly && follower,
     get proposal() {
       return proposal;
     },
@@ -108,7 +113,11 @@ export async function startAptRequestServer(config, store, { gitOnly = false } =
   };
 }
 
-export function formatAptApproval(proposal, code, { columns = 80, color = false } = {}) {
+export function formatAptApproval(
+  proposal,
+  code,
+  { columns = 80, color = false, environment } = {},
+) {
   const style = (text, ansi) => (color ? `\x1b[${ansi}m${text}\x1b[0m` : text);
   const width = Number.isFinite(columns) ? Math.max(1, Math.min(500, Math.floor(columns))) : 80;
   const rule = style('─'.repeat(width), '31');
@@ -117,7 +126,10 @@ export function formatAptApproval(proposal, code, { columns = 80, color = false 
       `\n${rule}\n${style('pis · Package installation approval', '1')}\n\n` +
       `${style('Debian packages:', '1')} ${style(proposal.packages.join(', '), '33')}\n\n` +
       `${style('Reason supplied by the sandbox (untrusted):', '2')}\n  ${proposal.reason}\n\n` +
-      'Approval saves the package list, rebuilds the image and restarts Pi.\n' +
+      (environment
+        ? `${style(`Shared environment ${environment.name}:`, '1;33')} affects ${environment.projects.length} project${environment.projects.length === 1 ? '' : 's'} (${environment.projects.join(', ')}). Each gets the packages at its next start.\n`
+        : '') +
+      'Approval saves the package list, rebuilds the image and restarts this agent.\n' +
       `${style('The agent is notified after the build and continues the task (uses model tokens).', '2')}\n` +
       `${rule}\n`,
     prompt: `Type ${style(code, '1;36')} to approve ${style('(Enter or any other answer declines)', '2')}: `,
@@ -126,10 +138,11 @@ export function formatAptApproval(proposal, code, { columns = 80, color = false 
 
 export async function approveAptProposal(
   proposal,
-  { input = process.stdin, output = process.stderr } = {},
+  { input = process.stdin, output = process.stderr, environment } = {},
 ) {
   const code = String(randomInt(10, 100));
   const formatted = formatAptApproval(proposal, code, {
+    environment,
     columns: output.columns,
     color:
       Boolean(output.isTTY) && process.env.NO_COLOR === undefined && process.env.TERM !== 'dumb',

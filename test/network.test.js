@@ -474,7 +474,7 @@ test('pis --list shows each project network, appending a column after the root',
   assert.equal(by.loner.network, '-');
   assert.equal(by.boss.id, projects.boss.id);
   assert.equal(by.boss.root, projects.boss.root); // first three columns unchanged
-  assert.match(formatProjectList([{ ...projects.boss, root: '/nonexistent' }], () => false), /\/nonexistent \[missing\]\tteam-a$/);
+  assert.match(formatProjectList([{ ...projects.boss, root: '/nonexistent' }], () => false), /\/nonexistent \[missing\]\tteam-a\t-$/);
   assert.match(formatProjectList([]), /No registered projects/);
 });
 
