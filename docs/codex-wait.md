@@ -86,7 +86,7 @@ An authentication, network or usage-parsing error stops the wait without startin
 
 ## Token-free manual simulator
 
-Run `npm run demo:dummy` for a standalone lorem/429/wait/refill/continuation demonstration. The [offline JSONL dummy backend](dummy-agent.md) also accepts `/dummy quota 5`, `/dummy quota hold`, `/dummy refill`, cancellation and transient/non-quota error controls. It reuses the real host wait service with synthetic usage and accelerated dummy-only polling, but has its own lifecycle simulator. It does not launch Pi, authenticate to Codex, spend model tokens or enable production automatic wait in RPC. Use it when building/testing the planned web connector/UI, not as proof of real TUI/subscription recovery.
+The offline dummy backend that simulated quota/refill was moved to [legacy/](../legacy/README.md) with the web interface.
 
 ## Verification
 

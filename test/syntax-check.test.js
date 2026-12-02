@@ -8,12 +8,12 @@ import { discoverSyntaxChecks } from '../scripts/check-syntax.mjs';
 
 test('syntax discovery includes new nested sources and launchers without scanning dependencies, generated files or symlinks', t => {
   const root = fs.mkdtempSync('/tmp/pis-syntax-'); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const file of ['src/nested/new.js', 'web/public/ui.mjs', 'test/fixtures/sample.cjs', 'scripts/check.mjs', 'src/runtime/pi-launcher', 'env.sh', 'gnome-codex-usage/install.sh', 'web/node_modules/pkg/ignored.js', 'web/dist/generated.js', 'src/.private/ignored.js']) {
+  for (const file of ['src/nested/new.js', 'legacy/web/ui.mjs', 'test/fixtures/sample.cjs', 'scripts/check.mjs', 'src/runtime/pi-launcher', 'env.sh', 'gnome-codex-usage/install.sh', 'web/node_modules/pkg/ignored.js', 'web/dist/generated.js', 'src/.private/ignored.js']) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); fs.writeFileSync(path.join(root, file), '');
   }
   fs.symlinkSync(path.join(root, 'src/nested/new.js'), path.join(root, 'src/link.js'));
   assert.deepEqual(discoverSyntaxChecks(root), {
-    javascript: ['scripts/check.mjs', 'src/nested/new.js', 'test/fixtures/sample.cjs', 'web/public/ui.mjs'],
+    javascript: ['scripts/check.mjs', 'src/nested/new.js', 'test/fixtures/sample.cjs'],
     shell: ['env.sh', 'gnome-codex-usage/install.sh', 'src/runtime/pi-launcher'],
   });
 });
@@ -33,6 +33,6 @@ test('syntax checks parse JavaScript and shell without executing either file and
 
 test('real syntax inventory includes GNOME, runtime probes and fixed CLI entry points', () => {
   const files = discoverSyntaxChecks(fileURLToPath(new URL('..', import.meta.url)));
-  for (const file of ['bin/pis.js', 'src/runtime/request-apt.mjs', 'src/runtime/verified-install.mjs', 'web/enrollment.js', 'web/public/app.js', 'gnome-codex-usage/extension.js', 'scripts/check-syntax.mjs']) assert.ok(files.javascript.includes(file), file);
-  for (const file of ['env.sh', 'start_server.sh', 'gnome-codex-usage/install.sh', 'src/runtime/pi-launcher']) assert.ok(files.shell.includes(file), file);
+  for (const file of ['bin/pis.js', 'src/runtime/request-apt.mjs', 'src/runtime/verified-install.mjs', 'gnome-codex-usage/extension.js', 'scripts/check-syntax.mjs']) assert.ok(files.javascript.includes(file), file);
+  for (const file of ['env.sh', 'gnome-codex-usage/install.sh', 'src/runtime/pi-launcher']) assert.ok(files.shell.includes(file), file);
 });

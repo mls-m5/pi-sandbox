@@ -69,16 +69,6 @@ import { assert, directory, readJson, run, splitCommand, within, writeJson } fro
 export const HELP = `pis — project-scoped Pi sandbox (Linux / rootless Podman)
 
 Usage:
-  pis --server [--port PORT] [--agents 1..8] # local dummy web UI by default
-  pis --server --project NAME [--project OTHER] # experimental real Pi projects
-  pis --server --diagnostics         # safe request metadata; no chat/auth payloads
-  pis --server --help                # server startup options
-  pis --server --standalone          # private persistent registry, no local agents
-  pis --connect                     # request code approval for this local project
-  pis --connect --allow-web-git     # opt in to reviewed exact-commit host pushes
-  pis --connect --help               # saved server/overrides and advanced commands
-  pis --forward ssh://[USER@]HOST    # Browser link via SSH; defaults 22/43128
-  pis --forward --help              # Ports, known hosts and shutdown details
   pis [--project ID_OR_NAME] [--agent pi|claude] [--fresh] [-- AGENT_ARGS...]
   pis [--project ID_OR_NAME] --claude [-- CLAUDE_ARGS...] # same as --agent claude
   pis [--project ID_OR_NAME] --claude --wait-claude # on a usage limit, wait for reset, continue
@@ -121,21 +111,8 @@ Usage:
   pis --logout openai|berget|mistral|custom|ollama|claude
   pis --login-status
 
---server or --connect must be the first argument. It starts the host loopback web server;
-the server itself is NOT sandboxed. Real Pi agents retain their Podman sandbox.
-Without --project it starts only token-free dummies; real Pi prompts can spend
-model quota/API credits. Install optional web dependencies first (from checkout):
-  npm --prefix web ci --ignore-scripts --omit=optional --no-audit --no-fund
---server --diagnostics traces bounded fixed error codes and request references.
-Share only lines prefixed "pis web diagnostic:" or the GUI diagnostic codes,
-not full state/log folders or the separately displayed generated password.
-At the server password prompt, Enter generates a random password displayed once
-in the terminal (can enter terminal/log captures); a supplied password stays hidden.
-The launcher selects supported Node or uses npm-provided Node 24 (may download).
-No public listening, remote host approvals or production quota-auto in web/RPC.
-
 By default runs pi --tui-mode regular --continue; --fresh starts without continuation (but keeps regular TUI mode). Explicit Pi TUI/session options override defaults.
---wait-codex polls host usage before starting Pi, then sends a continuation
+--wait-codex checks host usage (then sleeps until 5 min after the reset) before starting Pi, then sends a continuation
 prompt to the latest saved session (uses model quota). No --fresh or trailing args.
 --wait-codex alone does not monitor a running session. Ctrl-C cancels startup wait.
 --auto-wait-codex monitors terminal Pi sessions: after a quota-like model failure,
@@ -215,7 +192,7 @@ For automatic continuation in terminal Pi, opt in separately when starting it:
   pis --auto-wait-codex
 This requires saved sessions/extensions and host-confirmed exhaustion/availability.
 It sends one continuation prompt (uses model quota), not a replay of the original
-prompt/tools. Web/RPC mode does NOT support --auto-wait-codex.
+prompt/tools.
 
 API providers: run --login openai|berget|mistral|custom|ollama, then set
 credentials.proxy.provider to that provider. Host login profiles are selected

@@ -98,7 +98,6 @@ test('help contains copyable extra Codex login/pool/resume examples and their sa
   assert.match(help.stdout, /in-flight request keeps its original account/);
   assert.match(help.stdout, /Selecting outside the automatic pool stays/);
   assert.match(help.stdout, /Account switching is NOT automatic resumption/);
-  assert.match(help.stdout, /Web\/RPC mode does NOT support --auto-wait-codex/);
   assert.ok(!help.stdout.includes(env.OPENAI_API_KEY));
   assert.equal(fs.existsSync(env.PIS_HOME), false, 'Reading help must not log in or initialize storage.');
 });

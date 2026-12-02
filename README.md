@@ -403,91 +403,19 @@ If a process is forcibly killed or the machine crashes, recover on the **host** 
 
 Hiding keys does not prevent API spending: sandboxed commands and extensions can use the capability within its host-enforced route/model/request limits. Outbound networking remains enabled; this is not a host/LAN access filter or exfiltration defense. Containers share the host kernel, not a VM-level boundary. Custom build instructions are trusted code; runtime keys and source are not supplied to builds. See [the proxy security notes](docs/proxy.md#security-boundaries-and-limitations).
 
-## Local web demo (dummy agents, no model tokens)
+## Web interface (moved to legacy)
 
-Run in a **host terminal in this checkout**, with Node >=22.19 (not inside a sandbox if the browser is on the host):
-
-```sh
-npm --prefix web ci --ignore-scripts --omit=optional --no-audit --no-fund
-pis --server
-# Or directly from the checkout: ./start_server.sh
-```
-
-`pis --server` must put `--server` first and supports the same options, for example `pis --server --project NAME`. The web server itself runs on the host, **not in a sandbox**; real Pi agents retain their Podman sandbox. Separate least-privilege server isolation is tracked as future hardening in docs/web-control.md.
-
-The launcher selects a compatible local/bundled Node or uses npm-provided Node 24 (may download on first use), without changing your default Node. Options: `./start_server.sh --port 43129 --agents 3`. With a supported Node already selected, `npm run web:demo` still works.
-
-Choose a hidden temporary password of at least 20 characters, or press Enter to generate one and display it once in the terminal (warning: visible in terminal/log captures), then open **http://127.0.0.1:43128**. Select either dummy agent to try streaming chat, history, tools, stop and the **Simulera kvotstopp 5 s** button. For real projects you can open the URL as soon as the server announces it: terminal/GUI startup stages show whether it is checking Podman, preparing an image, starting Pi/extensions or waiting for agent registration. Once connections are ready the terminal stays open to run the server; it is not a stalled startup. The server binds loopback only; all demo credentials/history are memory-only and reset on exit. This does not launch Pi/Podman or spend model tokens. Experimental real Pi projects can be selected explicitly with `./start_server.sh --project NAME` (use `pis --list` for existing names/IDs); their prompts can spend quota/credits. This path has fake-Podman tests but has not been validated with real containers here. Git push approval requires explicit per-launch --allow-web-git on the Pi host; apt web approvals, production quota-auto in RPC and Internet deployment remain unsupported. The first agent opens automatically after login. Opening/reopening an agent or reconnecting reads state first, then automatically fetches bounded recent history while following live work. Use **Hämta senaste historik** to refresh/retry manually; an over-limit history read is omitted without disabling agent control, and saved sessions remain unchanged. If state/history retrieval fails, use `pis --server --diagnostics --agents 1` to test the dummy first. The GUI now shows fixed error codes/references and a bounded diagnostics panel; share only those lines or terminal lines prefixed `pis web diagnostic:`, never passwords or whole auth/state/log folders. See [start options, safe diagnostics, security and verification limits](docs/web-control.md).
-
-### Browser access through SSH
-
-```sh
-pis --forward ssh://alice@server.example
-# Open the printed link: http://127.0.0.1:43128/
-```
-
-Defaults are SSH **22**, remote/local pis port **43128**. Keep the terminal open; Ctrl-C closes only this forward. A busy port fails instead of choosing a random one. For custom ports: `pis --forward ssh://alice@server.example:2222/43129` prints `http://127.0.0.1:43129/` (local and remote pis ports must match for Host/Origin checks). One browser forward serves multiple tabs/agents; separate `--connect` tunnels use private sockets and do not clash with it. Requires Node >=22.19 and OpenSSH/key login/verified known host on the client host; no automatic browser launch or password/key acceptance. Use the normal server admin login. See [setup, local-access limits and verification gaps](docs/web-agents.md#open-the-browser-ui-through-ssh).
-
-### Standalone server and independently registered agents (local laptop test)
-
-```sh
-pis --server --standalone
-```
-
-Log in at **http://127.0.0.1:43128**. In another host terminal, save the default address once and connect from your registered project:
-
-```sh
-pis --connect --set-server http://127.0.0.1:43128
-# Remote SSH host instead (defaults: SSH 22, pis 43128):
-# pis --connect --set-server ssh://alice@server.example
-cd /path/to/registered/project
-pis --connect
-# Enter the client's two-digit code under Väntande klienter in the server UI.
-# Token-free alternative:
-pis --connect demo-agent --dummy
-# Explicit project selection / separate profile alias:
-pis --connect laptop-app --server http://127.0.0.1:43128 --project PROJECT_ID
-```
-
-Bare connect selects the nearest registered Pi project containing the current directory. If no server is saved, it asks for and saves an address in an interactive terminal. Explicit `ssh://[USER@]HOST[:SSH_PORT][/PIS_PORT]` uses one private SSH tunnel per connector; ports default to 22/43128. Requires OpenSSH, key-based host login and a verified known-host key. `--server ssh://alice@server.example:2222/43129` overrides ports/destination for one run. A public HTTPS domain works only if SSH is separately reachable there; no server HTTP listener is opened. See [SSH setup and validation limits](docs/web-agents.md#ssh-forwarding-to-another-host-experimental). Named profiles still accept a registered ID/name or unique folder basename; `--project` overrides selection. The host-global address is private; `--server` overrides it for one invocation without saving. Pending requests expire after two minutes and create no agent placeholder until approval is collected. The two-digit code is only confirmation of the exact request, not a connection key or admin password. Offline identity reuse still requires the previous key; a live identity cannot be displaced. Legacy GUI-key enrollment remains explicit via `--enrollment-key` or `--key-stdin`.
-
-To allow **agent-proposed non-force Git pushes**, opt in on the Pi project's host for each launch:
-
-```sh
-pis --connect --allow-web-git
-# Or local all-in-one Pi projects:
-pis --server --project NAME --allow-web-git
-```
-
-This trusts the chosen server's admins for narrow push approval; ordinary enrollment does not enable it. The image-owned tool stops Pi, the host verifies sandbox removal and snapshots the exact commit, and **Godkänn Git-push** in the menu lets you review repo/submodule, remote, commit and branch, then type a fresh confirmation code. Individual submodules supported; never force or automatic recursive push. After verified Git-flow cleanup the connector reconnects a fresh idle Pi runtime with the saved session/new generation, without resending the push or starting model work. No crash-restart loop or replay. Load the updated controller/connector once; an already-exited old connector still needs a host-owned start. Host SSH authentication must already work noninteractively. See [security, supported repositories and verification gaps](docs/host-actions.md#explicit-web-git-push-approval-opt-in-on-the-agent-host).
-
-The standalone server starts no local agents and automatically saves agent IDs/labels and key hashes privately under `$PIS_HOME/web-server/registrations-PORT.json`; web logins and pending approvals stay **only in memory**. History is fetched from clients, not a transcript database. Client keys are private host files under `$PIS_HOME/web-agents`, never sandbox mounts. After a standalone restart with the same storage and port, saved clients can reconnect without reapproval; log into the browser again. Existing connector/projects are not killed. Clients whose registrations were already lost before this upgrade need one fresh approved connect. See the linked guide for permissions and conservative crash-lock recovery. Normal transport loss reconnects with the saved machine key without prompt replay. GUI revocation disconnects transport, not local work; Ctrl-C in each connector terminal stops that agent. **Direct HTTP remains loopback-only; SSH forwarding is experimental and real-host verification is pending. Direct LAN/TLS and a separate Podman server remain unimplemented.** See [complete instructions, security contracts and verification limits](docs/web-agents.md).
-
-The form sends a normal prompt while idle and **steer** while the agent works. Under **Meddelandekö**, queue editable local steer/follow-up drafts, then explicitly deliver them. **Hämta tillbaka Pi-kön** confirms and clears the whole remaining native queue into drafts for editing; already-delivered instructions cannot be recalled. Unknown deliveries are never resent automatically. Drafts belong to that agent/runtime and are lost on logout/page close. See [queue behavior and limits](docs/web-control.md#steering-and-editable-message-queues).
-
-The header reports the selected agent's last-known **remaining context percentage** when native stats support it; otherwise **okänd**. This is context capacity, not subscription quota. Expand **Subagenter** to see bounded last-reported async/workflow status and nested steps from compatible pi-subagents RPC widgets. Missing reports stay unknown; foreground-only work still appears in tool cards. A finished invocation/process does not establish that its task is accepted.
-
-Standalone launched through `pis --server --standalone` now has **Serverunderhåll → Uppdatera och starta om servern**. It requires admin confirmation, a clean installation checkout, public HTTPS GitHub origin and a fast-forward; dependency/supervisor changes stay manual. Independent agents are not stopped. Reload and log in again after restart; save local drafts first. No automatic rollback or interval checks; see [limits and recovery](docs/web-control.md#manual-server-update-from-the-gui).
-
-The agent has a spinning work indicator and explicit idle/error/unknown labels. Each correlated tool call and its literal result share one card: dashed while running, blue when completed, red on reported failure; interrupted/missing results stay unknown. Idle is not a guarantee that the task succeeded.
-
-Assistant replies support basic Markdown: headings, emphasis, code, bullet/numbered lists, read-only task checkboxes, pipe tables and explicit `[label](https://...)` links. Links open in a new tab without opener/referrer access; images and raw HTML stay disabled. Task checkboxes are display-only, not controls for the agent.
+The local web controller (`pis --server`, `--connect`, `--forward`), the dummy agent and the RPC adapter were moved to [legacy/](legacy/README.md). They are frozen: not maintained and not part of `npm run check`.
 
 ## Development and tests
 
 ```sh
 npm run check                  # Syntax checks + fast tests; no model calls
-npm run demo:dummy             # Offline lorem + simulated Codex exhaustion/refill/resume
-npm run test:web               # Optional local web suite, after installing web/ dependencies
 npm run test:integration       # Builds and runs real rootless Podman containers
 npm run test:storage           # Separate opt-in host legacy/new storage benchmark; >=10 GiB free
 # Optional: real installed candidate CLI, only local fake model services:
 PIS_PI_PACKAGE=/path/to/node_modules/@earendil-works/pi-coding-agent npm run test:pi-compat
-# Optional: installed compatible Pi RPC state/history/shutdown, no model or network calls:
-PIS_PI_PACKAGE=/path/to/node_modules/@earendil-works/pi-coding-agent npm run test:rpc-compat
 ```
-
-The [offline dummy backend](docs/dummy-agent.md) speaks the same local JSONL RPC/control-view path without launching Pi or using provider credentials. It accepts test prompts such as `/dummy quota 5`, `/dummy quota hold`, `/dummy refill`, `/dummy transient` and `/dummy error`. Its automatic resumption is a simulator using the real host wait protocol, not production `--auto-wait-codex` support in RPC. The optional [local web demo](docs/web-control.md) now uses this backend; an experimental registered-Pi-project mode is available via explicit `--project`, with real-container verification still pending.
 
 Integration tests require the runtime prerequisites plus `script` from util-linux. They use fake credentials and a local fake OpenAI upstream, make no paid/external model API requests, remove temporary containers/project data/image tags, and may leave reusable Podman build caches/base images.
 
@@ -496,9 +424,7 @@ Real-container coverage includes package/custom instruction builds, absolute wor
 ## Further documentation
 
 - [Development map, verification boundaries and remaining work](docs/development.md)
-- [Local dummy web demo: setup, security and verification](docs/web-control.md)
-- [Offline dummy agent and quota/resumption test messages](docs/dummy-agent.md)
-- [Local RPC adapter, bounded text views and verification](docs/pi-rpc.md)
+- [Frozen web interface, dummy agent and RPC adapter](legacy/README.md)
 - [User-approved apt and host Git operations](docs/host-actions.md)
 - [Agent message network between projects (experimental)](docs/network.md)
 - [Host Git identity defaults](docs/git-identity.md)

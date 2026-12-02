@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const SOURCE_ROOTS = ['bin', 'src', 'web', 'gnome-codex-usage', 'scripts', 'test'];
+const SOURCE_ROOTS = ['bin', 'src', 'gnome-codex-usage', 'scripts', 'test'];
 const SKIP_DIRECTORIES = new Set(['node_modules', 'coverage', 'dist']);
 
 export function discoverSyntaxChecks(root) {

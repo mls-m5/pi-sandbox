@@ -100,7 +100,7 @@ export function piCommand(args = [], fresh = false) {
 
 // A message network is offered only to launches that actually run an agent task.
 function runsAgentTask(options, isClaude) {
-  if (options.mode !== 'pi' || options.webRpc || options.stdio) return false;
+  if (options.mode !== 'pi' || options.stdio) return false;
   const management = isClaude ? ['auth', 'doctor', 'mcp', 'install', 'update'] : [...COMMANDS];
   return (
     !management.includes(options.args[0]) &&
@@ -456,20 +456,6 @@ async function launchOnce(store, config, options) {
               options.mode === 'pi',
             'Default-extension rebuild requires the configured Pi agent and build-only mode.',
           );
-        if (options.webRpc) {
-          assert(
-            !isClaude &&
-              options.mode === 'pi' &&
-              !options.agent &&
-              !options.waitCodex &&
-              !options.autoWaitCodex &&
-              !options.fresh &&
-              !options.stdio &&
-              !options.buildOnly &&
-              isDeepStrictEqual(options.args, ['--mode', 'rpc']),
-            'Web RPC requires the configured Pi agent and fixed RPC/session defaults; no Claude, custom commands, quota-auto or approval flow.',
-          );
-        }
         if (options.autoWaitCodex)
           validateCodexAuto(config, options, piCommand(options.args, options.fresh));
         if (options.waitCodex) {
@@ -613,7 +599,6 @@ async function launchOnce(store, config, options) {
         const claudeHostRequests =
           isClaude &&
           options.mode === 'pi' &&
-          !options.webRpc &&
           interactiveOutput(command) &&
           !options.stdio &&
           process.stdin.isTTY &&
@@ -671,8 +656,6 @@ async function launchOnce(store, config, options) {
           if (claudeHostRequests)
             aptRequests = await startAptRequestServer(config, store, { gitOnly: follower, follower });
           if (networkOn) messageNetwork = await startNetworkServer(config, store);
-          if (options.webRpc && options.webGitApproval)
-            aptRequests = await startAptRequestServer(config, store, { gitOnly: true });
           if (
             !isClaude &&
             options.mode === 'pi' &&
@@ -772,25 +755,14 @@ async function launchOnce(store, config, options) {
             });
             containerStopped = exists.status === 1;
           }
-          try {
-            if (aptRequests) await aptRequests.close();
-            if (messageNetwork) await messageNetwork.close();
-            if (codexAuto) await codexAuto.close();
-            if (proxy) {
-              const refused = proxy.refused?.() || [];
-              if (refused.length && process.env.PIS_CLAUDE_PROXY_DEBUG === '1')
-                console.error(`pis: Claude proxy refused non-model routes: ${refused.join(', ')}`);
-              await proxy.close();
-            }
-          } finally {
-            if (options.webRpc && invocation && !containerStopped) {
-              throw Object.assign(
-                new Error(
-                  'Cannot confirm web sandbox shutdown. Project lock retained; inspect containers on the host, then use pis --unlock when safe.',
-                ),
-                { code: 'PIS_CONTAINER_UNKNOWN' },
-              );
-            }
+          if (aptRequests) await aptRequests.close();
+          if (messageNetwork) await messageNetwork.close();
+          if (codexAuto) await codexAuto.close();
+          if (proxy) {
+            const refused = proxy.refused?.() || [];
+            if (refused.length && process.env.PIS_CLAUDE_PROXY_DEBUG === '1')
+              console.error(`pis: Claude proxy refused non-model routes: ${refused.join(', ')}`);
+            await proxy.close();
           }
         }
         if (limitWatch?.fired && !proposal) {
@@ -828,25 +800,8 @@ async function launchOnce(store, config, options) {
             'Cannot confirm sandbox shutdown; no host action was performed.',
           );
           if (proposal.type === 'git-push') {
-            const push = await prepareGitPush(config, proposal, {
-              nonInteractive: options.webRpc === true,
-            });
+            const push = await prepareGitPush(config, proposal);
             try {
-              if (options.webRpc) {
-                assert(options.webGitApproval, 'Web Git approval was not enabled on this host.');
-                if (!(await options.webGitApproval.approve(push))) {
-                  options.webGitApproval.report('declined');
-                  return status;
-                }
-                try {
-                  await push.push();
-                  options.webGitApproval.report('succeeded');
-                } catch {
-                  options.webGitApproval.report('unknown');
-                }
-                // A new runtime requires a fresh connector/generation. No automatic paid continuation.
-                return status;
-              }
               if (await approveGitPush(push)) {
                 await push.push();
                 console.error('pis: host Git push succeeded. Restarting Pi…');
@@ -886,9 +841,6 @@ async function launchOnce(store, config, options) {
         }
         return status;
       },
-      options.webRpc
-        ? { retainOnError: (error) => error.code === 'PIS_CONTAINER_UNKNOWN' }
-        : undefined,
     )
     .finally(async () => {
       if (built) schedulePrune(store);

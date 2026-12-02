@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { readTerminalLine, readPipedLine } from '../src/terminal-input.js';
-import { readAdminPassword, readAgentKey } from '../web/secret-input.js';
 
 function terminal(raw = false) {
   const input = new PassThrough(), output = new PassThrough(), modes = [];
@@ -42,15 +41,6 @@ test('cancellation, EOF, stream errors and byte overflow always clean up without
     await assert.rejects(pending);
     assert.equal(tty.text(), 'Hidden: \n'); assert.deepEqual(listeners(tty.input), before); assert.deepEqual(tty.modes, [true, false]);
   }
-});
-
-test('admin empty/EOF behavior and agent exact-key validation remain distinct', async () => {
-  const tty = terminal(); const empty = readAdminPassword(tty); tty.input.write('\r'); assert.equal(await empty, '');
-  const eof = new PassThrough(); eof.end(); assert.equal(await readAdminPassword({ piped: true, input: eof }), '');
-  const multiple = new PassThrough(); multiple.end('first\nsecond\n'); await assert.rejects(readAdminPassword({ piped: true, input: multiple }), /one password line/);
-  const agent = terminal(), missing = readAgentKey(agent); agent.input.write('\r'); await assert.rejects(missing, /43-character/);
-  const controls = terminal(), invalid = readAgentKey(controls); controls.input.write('x'.repeat(42) + '\t\r'); await assert.rejects(invalid, /43-character/);
-  const nonTTY = new PassThrough(); await assert.rejects(readAdminPassword({ input: nonTTY, output: nonTTY }), /terminal/);
 });
 
 test('piped line reader preserves split Unicode, bounds raw bytes and removes only one final newline', async () => {
