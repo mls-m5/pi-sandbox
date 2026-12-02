@@ -99,6 +99,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'agent',
       'claudeDisableAttribution',
       'hostGitIdentity',
+      'keepGoing',
       'environment',
       'network',
       'networkPush',
@@ -143,6 +144,8 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
     );
   if (config.hostGitIdentity !== undefined)
     assert(typeof config.hostGitIdentity === 'boolean', 'hostGitIdentity must be true or false.');
+  if (config.keepGoing !== undefined)
+    assert(typeof config.keepGoing === 'boolean', 'keepGoing must be true or false.');
   if (config.networkPush !== undefined)
     assert(typeof config.networkPush === 'boolean', 'networkPush must be true or false.');
   if (config.networkWake !== undefined)

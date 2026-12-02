@@ -72,6 +72,7 @@ Usage:
   pis [--project ID_OR_NAME] [--agent pi|claude] [--fresh] [-- AGENT_ARGS...]
   pis [--project ID_OR_NAME] --claude [-- CLAUDE_ARGS...] # same as --agent claude
   pis [--project ID_OR_NAME] --claude --wait-claude # on a usage limit, wait for reset, continue
+  pis [--project ID_OR_NAME] --claude --keep-going # ask Claude to continue until it says PIS-DONE
   pis [--project ID_OR_NAME] --wait-codex # wait for quota, resume saved Pi task
   pis [--project ID_OR_NAME] [--fresh] --auto-wait-codex [-- PI_ARGS...]
   pis --login claude                 # global Claude subscription token (setup-token)
@@ -287,6 +288,9 @@ export function parse(argv) {
     } else if (key === '--auto-wait-codex' && equals === -1) {
       assert(!options.autoWaitCodex, 'Repeated option: --auto-wait-codex');
       options.autoWaitCodex = true;
+    } else if (key === '--keep-going' && equals === -1) {
+      assert(!options.keepGoing, 'Repeated option: --keep-going');
+      options.keepGoing = true;
     } else if (key === '--wait-claude' && equals === -1) {
       assert(!options.waitClaude, 'Repeated option: --wait-claude');
       options.waitClaude = true;
@@ -387,6 +391,10 @@ export function parse(argv) {
         !args.length &&
         (!options.agent || options.agent === 'pi')),
     '--wait-codex is only valid for a normal Pi launch without --fresh or trailing arguments.',
+  );
+  assert(
+    !options.keepGoing || (!action && !mode && options.agent !== 'pi'),
+    '--keep-going is only valid for a normal Claude launch.',
   );
   assert(
     !options.waitClaude || (!action && !mode && options.agent !== 'pi'),
@@ -928,6 +936,10 @@ export async function main(argv = process.argv.slice(2)) {
     assert(answer.toLowerCase() !== 'n', 'No Claude login saved. Run pis --login claude.');
     await loginClaude(store);
   }
+  assert(
+    !options.keepGoing || config.agent === 'claude',
+    '--keep-going needs the Claude agent (--claude or project agent claude).',
+  );
   assert(
     !options.waitClaude || config.agent === 'claude',
     '--wait-claude needs the Claude agent (--claude or project agent claude).',

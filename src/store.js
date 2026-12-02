@@ -127,6 +127,7 @@ export class Store {
           'agent',
           'claudeDisableAttribution',
           'hostGitIdentity',
+          'keepGoing',
           'environment',
           'network',
           'networkPush',

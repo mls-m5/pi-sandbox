@@ -360,7 +360,7 @@ export const CLAUDE_HOST_MCP_CONFIG = claudeHostMcpConfig();
 // Hooks deliver queued network messages to Claude Code at its natural boundaries: after each tool
 // call, with each prompt, and when it would otherwise stop (then it keeps working on them). The
 // socket path comes from the container environment set by pis; nothing here can approve actions.
-export function claudeNetworkSettings() {
+export function claudeSettings({ network = false, keepGoing = false } = {}) {
   const hook = [
     { type: 'command', command: '/usr/local/bin/node /opt/pis/claude-network-hook.mjs', timeout: 10 },
   ];
@@ -375,15 +375,25 @@ export function claudeNetworkSettings() {
       rewakeMessage: '[pis-network]',
     },
   ];
-  return JSON.stringify({
-    hooks: {
-      PostToolUse: [{ matcher: '*', hooks: hook }],
-      UserPromptSubmit: [{ hooks: hook }, { hooks: rewake }],
-      Stop: [{ hooks: hook }, { hooks: rewake }],
-      SessionStart: [{ hooks: rewake }],
-    },
-  });
+  // keepGoing: asks Claude to continue whenever it stops, until it ends with the stop word.
+  const keep = [
+    { type: 'command', command: '/usr/local/bin/node /opt/pis/claude-keep-going.mjs', timeout: 10 },
+  ];
+  const hooks = {};
+  const add = (event, entry) => (hooks[event] ||= []).push(entry);
+  if (network) {
+    add('PostToolUse', { matcher: '*', hooks: hook });
+    add('UserPromptSubmit', { hooks: hook });
+    add('UserPromptSubmit', { hooks: rewake });
+    add('Stop', { hooks: hook });
+    add('Stop', { hooks: rewake });
+    add('SessionStart', { hooks: rewake });
+  }
+  if (keepGoing) for (const event of ['SessionStart', 'UserPromptSubmit', 'Stop']) add(event, { hooks: keep });
+  return Object.keys(hooks).length ? JSON.stringify({ hooks }) : '{}';
 }
+
+export const claudeNetworkSettings = () => claudeSettings({ network: true });
 
 const CLAUDE_SESSION_OR_NONINTERACTIVE = new Set([
   '-c',

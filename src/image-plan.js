@@ -46,6 +46,7 @@ export function containerfile(config, { piVersion = PI_VERSION, releaseLock } = 
     'network-tools.mjs',
     'claude-network-hook.mjs',
     'claude-network-rewake.mjs',
+    'claude-keep-going.mjs',
     'codex-auto.mjs',
     'update-probe.mjs',
     'probe-policy.json',
@@ -94,6 +95,10 @@ export function imagePlan(config, { piVersion = PI_VERSION, releaseLock, release
     ),
     'claude-network-rewake.mjs': fs.readFileSync(
       new URL('./runtime/claude-network-rewake.mjs', import.meta.url),
+      'utf8',
+    ),
+    'claude-keep-going.mjs': fs.readFileSync(
+      new URL('./runtime/claude-keep-going.mjs', import.meta.url),
       'utf8',
     ),
     'codex-auto.mjs': fs.readFileSync(new URL('./runtime/codex-auto.mjs', import.meta.url), 'utf8'),

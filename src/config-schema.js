@@ -57,6 +57,12 @@ export const PROJECT_SCHEMA = {
       description:
         'Give the sandbox the host global Git user.name/user.email as lowest-precedence defaults, refreshed at each launch. A sandbox ~/.gitconfig or repository setting overrides them. Nothing else from the host Git configuration is copied. Set false to disable.',
     },
+    keepGoing: {
+      type: 'boolean',
+      default: false,
+      description:
+        'Claude only: whenever Claude stops, ask it to continue until its reply ends with a line PIS-DONE (task done or it needs your answer). At most 20 continuations in a row; your own prompt resets the count. Uses model tokens. Same as pis --keep-going for one launch.',
+    },
     networkPush: {
       type: 'boolean',
       default: true,

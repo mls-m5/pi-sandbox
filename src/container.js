@@ -24,7 +24,7 @@ import {
   purgeLegacyClaudeCredentials,
   prepareClaudeProxy,
   claudeHostMcpConfig,
-  claudeNetworkSettings,
+  claudeSettings,
   readClaudeToken,
 } from './claude-code.js';
 import { schedulePrune } from './prune.js';
@@ -604,7 +604,12 @@ async function launchOnce(store, config, options) {
           process.stdin.isTTY &&
           process.stdout.isTTY &&
           process.stderr.isTTY;
-        if (isClaude && (claudeHostRequests || networkOn))
+        const keepGoing =
+          isClaude &&
+          (options.keepGoing || config.keepGoing === true) &&
+          options.mode === 'pi' &&
+          interactiveOutput(command);
+        if (isClaude && (claudeHostRequests || networkOn || keepGoing))
           command.splice(
             1,
             0,
@@ -613,7 +618,7 @@ async function launchOnce(store, config, options) {
             // Always followed by a flag: --mcp-config takes several values and would otherwise
             // swallow a positional prompt that comes next.
             '--settings',
-            networkOn && config.networkPush !== false ? claudeNetworkSettings() : '{}',
+            claudeSettings({ network: networkOn && config.networkPush !== false, keepGoing }),
           );
         let proxy,
           invocation,

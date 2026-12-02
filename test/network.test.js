@@ -457,6 +457,16 @@ test('queued messages become one marked start prompt for a Claude launch, only w
   assert.deepEqual(JSON.parse(noPushArgs[noPushArgs.indexOf('--settings') + 1]), {}); // opted out of live delivery: no hooks
   assert.ok(noPushArgs[noPushArgs.indexOf('--mcp-config') + 2].startsWith('--')); // a flag always follows the variadic --mcp-config
   assert.ok(noPushArgs.some(arg => arg.includes('PIS_NET_SOCKET'))); // tools remain
+  // --keep-going adds only its own hooks here, and never to print mode.
+  const keep = invoke(['--claude', '--keep-going']);
+  assert.equal(keep.status, 0, keep.stderr);
+  const keepArgs = JSON.parse(keep.stdout).args;
+  const keepHooks = JSON.parse(keepArgs[keepArgs.indexOf('--settings') + 1]).hooks;
+  assert.deepEqual(Object.keys(keepHooks).sort(), ['SessionStart', 'Stop', 'UserPromptSubmit']);
+  assert.match(keepHooks.Stop[0].hooks[0].command, /claude-keep-going\.mjs$/);
+  const keepPrint = JSON.parse(invoke(['--claude', '--keep-going', '--', '-p', 'x']).stdout).args;
+  assert.ok(!keepPrint.join(' ').includes('claude-keep-going'));
+  assert.match(invoke(['--agent', 'pi', '--keep-going']).stderr, /only valid for a normal Claude launch/);
   await store.save({ ...store.load(projects.worker.id), networkPush: undefined }, store.load(projects.worker.id));
   const again = invoke(['--claude']);
   assert.ok(!JSON.parse(again.stdout).args.some(arg => arg.startsWith('[pis-network')));

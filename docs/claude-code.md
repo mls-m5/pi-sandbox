@@ -84,6 +84,22 @@ Opt-in, per launch, interactive Claude only. The host proxy already sees every m
 - The wrapper keeps running and holds no container while waiting, so keep the host awake and the terminal alive (e.g. `tmux`). It is not a detached scheduler.
 - The unified rate-limit headers are undocumented and **unverified against a real exhausted account**; the logic is covered by fake-upstream tests only. If it does not trigger, run with `PIS_CLAUDE_PROXY_DEBUG=1` and check the status/headers recorded in `$PIS_HOME/claude-proxy.log`.
 
+## Keep going until done (`--keep-going`)
+
+```sh
+pis --claude --keep-going   # one launch
+# or persistently: "keepGoing": true via pis --edit
+```
+
+An image-owned hook (`/opt/pis/claude-keep-going.mjs`, passed with `--settings`) makes Claude continue instead of going idle:
+
+- **SessionStart** tells Claude the rule in advance: when the whole task is done and verified, or it cannot continue without your answer, end the reply with a final line containing exactly `PIS-DONE`.
+- **Stop**: if the last reply's final non-empty line is not exactly `PIS-DONE`, the stop is blocked with a fixed English request to continue with whatever remains. The reply is taken from the hook input or, failing that, the tail of Claude's own transcript.
+- **Bounds**: at most 20 consecutive continuations (`PIS_KEEP_GOING_MAX` inside the container overrides it); after that Claude stops with a short notice. Your own prompt resets the count. Unknown/unreadable replies and API or usage-limit errors never continue, so it fails towards stopping rather than spending. Combine with `--wait-claude` for usage limits.
+- Interactive Claude only (not print mode `-p`, not Pi). Every continuation is a model turn and **uses quota**. The hook only reads the transcript and a per-session counter in `/tmp`; it has no host access and cannot approve anything.
+
+Not verified with a real model yet: that Claude Code 2.1.328 passes `last_assistant_message`/`transcript_path` as assumed and honours `decision: "block"` from `Stop` (the same assumption as the network hook). Fast tests cover the decision logic, transcript parsing, the hook process and the launch settings.
+
 ## Cached usage display
 
 The proxy also stores the numeric 5-hour/7-day utilization and reset times from `anthropic-ratelimit-unified-*` response headers in `$PIS_HOME/claude-usage.json` (private, no other header or body data; best effort, failures never affect traffic). `pis --claude-usage` prints the sanitized cache and the GNOME widget shows it ([details and unverified header format](../gnome-codex-usage/README.md#claude-usage-cached-experimental)). It updates only while Claude Code is used.
