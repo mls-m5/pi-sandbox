@@ -59,6 +59,9 @@ test('the last assistant text is read from the transcript tail, skipping tool en
     fs.writeFileSync(file, lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n') + '\n');
     assert.equal(lastAssistantText(file), `line a\n${STOP_WORD}`);
     assert.equal(lastAssistantText(path.join(dir, 'missing.jsonl')), undefined);
+    // A usage-limit/API failure recorded by Claude Code must read as a failure, not as "not done".
+    fs.appendFileSync(file, JSON.stringify({ type: 'assistant', isApiErrorMessage: true, message: { model: '<synthetic>', content: [{ type: 'text', text: 'You have hit your limit' }] } }) + '\n');
+    assert.deepEqual(decide({ event: 'Stop', text: lastAssistantText(file), count: 0 }), { count: 0 });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -25,6 +25,8 @@ const FAILURE = /^(API Error|Claude AI usage limit|.*usage limit reached|.*rate 
 function assistantText(entry) {
   const message = entry?.message;
   if (entry?.type !== 'assistant' || !message) return undefined;
+  // Claude Code records failed requests (usage limits, overload) as synthetic assistant entries.
+  if (entry.isApiErrorMessage === true || message.model === '<synthetic>') return 'API Error (synthetic)';
   if (typeof message.content === 'string') return message.content;
   if (!Array.isArray(message.content)) return undefined;
   const texts = message.content.filter((part) => part?.type === 'text').map((part) => part.text);
