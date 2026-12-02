@@ -156,7 +156,7 @@ After exiting a quota-limited Pi session, run:
 pis --wait-codex
 ```
 
-This opt-in mode checks host usage every one to five minutes, considers an explicitly configured account pool, waits until the returned short/weekly limits allow work, then starts the latest saved Pi session with an English continuation prompt (**uses model quota**). Ctrl-C cancels. No container or model request runs while waiting. It requires the Codex proxy and a saved session; no `--fresh` or trailing agent arguments. Usage/auth/network errors stop safely without starting Pi. This flag alone does not monitor an already running agent or switch to paid API access. See [behavior, session selection and verification limits](docs/codex-wait.md).
+This opt-in mode checks host usage, then sleeps until five minutes after the reported reset (rechecking at least every 30 minutes with an account pool), considers an explicitly configured account pool, waits until the returned short/weekly limits allow work, then starts the latest saved Pi session with an English continuation prompt (**uses model quota**). Ctrl-C cancels. No container or model request runs while waiting. It requires the Codex proxy and a saved session; no `--fresh` or trailing agent arguments. Usage/auth/network errors stop safely without starting Pi. This flag alone does not monitor an already running agent or switch to paid API access. See [behavior, session selection and verification limits](docs/codex-wait.md).
 
 For automatic handling during a long-running **terminal Pi session**:
 

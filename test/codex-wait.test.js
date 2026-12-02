@@ -45,13 +45,14 @@ test('Codex wait flag is opt-in and cannot replay a prompt, select another agent
 test('both quota windows and upstream denial flags gate availability; reset time never grants quota', () => {
   assert.equal(codexAvailability(quota(99, 99)).available, true);
   assert.equal(codexAvailability(quota(0, 100)).available, false);
-  assert.equal(codexAvailability(quota(100, 0)).delayMs, 125000);
-  assert.equal(codexAvailability(quota(100, 100)).delayMs, 300000);
+  assert.equal(codexAvailability(quota(100, 0), 0).delayMs, 420000);
+  assert.equal(codexAvailability(quota(100, 100), 0).delayMs, 86400000);
+  assert.equal(codexAvailability(quota(0, 0, { allowed: false })).delayMs, 300000);
   assert.equal(codexAvailability(quota(0, null, { allowed: false })).available, false);
   assert.equal(codexAvailability(quota(0, 0, { limit_reached: true })).available, false);
   const expired = quota(100, 0);
   expired.rate_limit.primary_window.reset_at = 1;
-  assert.deepEqual(codexAvailability(expired, 100000), { available: false, delayMs: 60000 });
+  assert.deepEqual(codexAvailability(expired, 100000), { available: false, delayMs: 300000 });
   assert.throws(() => codexAvailability({ rate_limit: {} }), /no quota windows/);
   assert.throws(() => codexAvailability(quota(101)), /Invalid Codex/);
   assert.throws(() => codexAvailability(quota(0, 0, { allowed: 'yes' })), /Invalid Codex/);
@@ -83,7 +84,18 @@ test('polling waits for fresh positive usage rather than an elapsed reset, witho
     notify: text => notices.push(text),
   });
   assert.equal(calls, 4);
-  assert.deepEqual(sleeps, [300000, 125000, 300000]);
+  assert.deepEqual(sleeps, [86400000, 420000, 86400000]);
+  // With an account pool another member may reset sooner than the active one.
+  const pooledSleeps = [];
+  let pooledCalls = 0;
+  await waitForCodex({}, {
+    usage: async () => replies[pooledCalls++],
+    now: () => 1700000000000,
+    sleep: async ms => { pooledSleeps.push(ms); },
+    notify: () => {},
+    pooled: () => true,
+  });
+  assert.deepEqual(pooledSleeps, [1800000, 420000, 1800000]);
   assert.equal(notices.filter(text => text.includes('Resuming')).length, 1);
   let slept = false;
   await waitForCodex({}, { usage: async () => quota(0), sleep: async () => { slept = true; }, notify: () => {} });

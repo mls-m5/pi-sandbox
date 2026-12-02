@@ -4,6 +4,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assert } from './util.js';
 import { getRoutedCodexUsage } from './codex-accounts.js';
+import { readCodexAccountsPolicy } from './codex-auth.js';
 import { codexAvailability } from './codex-usage.js';
 export { codexAvailability } from './codex-usage.js';
 
@@ -54,6 +55,17 @@ export function requireSavedPiSession(store, id) {
   }
 }
 
+// Usage reports only the active account's reset; another pool member may reset sooner.
+export const POOL_RECHECK_MS = 30 * 60_000;
+
+function hasAccountPool(store) {
+  try {
+    return readCodexAccountsPolicy(store).pool.length > 1;
+  } catch {
+    return false;
+  }
+}
+
 export async function waitForCodex(
   store,
   {
@@ -62,6 +74,7 @@ export async function waitForCodex(
     sleep = delay,
     now = Date.now,
     notify = console.error,
+    pooled = hasAccountPool,
   } = {},
 ) {
   notify('pis: Checking Codex quota on the host (no model request). Ctrl-C cancels.');
@@ -79,6 +92,7 @@ export async function waitForCodex(
     signal?.throwIfAborted();
     const time = now();
     const state = codexAvailability(data, time);
+    const delayMs = pooled(store) ? Math.min(state.delayMs, POOL_RECHECK_MS) : state.delayMs;
     if (state.available) {
       notify(
         'pis: Codex usage reports available quota. Resuming the latest saved Pi session with a continuation prompt (uses model quota).',
@@ -86,10 +100,10 @@ export async function waitForCodex(
       return;
     }
     notify(
-      `pis: Codex quota is still unavailable. Next check: ${new Date(time + state.delayMs).toISOString()} (Ctrl-C cancels).`,
+      `pis: Codex quota is still unavailable. Next check: ${new Date(time + delayMs).toISOString()} (Ctrl-C cancels).`,
     );
     // A passed reset time never authorizes a start: always fetch usage again.
-    await sleep(state.delayMs, undefined, { signal });
+    await sleep(delayMs, undefined, { signal });
   }
 }
 

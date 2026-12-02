@@ -1,5 +1,8 @@
 import { assert } from './util.js';
 
+const RESET_GRACE_MS = 300_000;
+const MAX_WAIT_MS = 86_400_000;
+
 export function codexAvailability(data, now = Date.now()) {
   const { rate_limit } = codexUsageSummary(data);
   const windows = [rate_limit.primary_window, rate_limit.secondary_window].filter(Boolean);
@@ -15,8 +18,11 @@ export function codexAvailability(data, now = Date.now()) {
       ? window.reset_at * 1000
       : now + window.reset_after_seconds * 1000,
   );
-  const untilReset = resetTimes.length ? Math.max(...resetTimes) - now + 5000 : 300_000;
-  return { available, delayMs: Math.max(60_000, Math.min(300_000, untilReset)) };
+  // Sleep until five minutes after the latest reported reset instead of polling. Without a
+  // future reset (passed, or a denial flag only) check again in five minutes. Capped at a day so
+  // timers stay valid and a bogus far-future reset still gets re-checked.
+  const untilReset = resetTimes.length ? Math.max(...resetTimes) - now + RESET_GRACE_MS : 0;
+  return { available, delayMs: Math.min(MAX_WAIT_MS, Math.max(RESET_GRACE_MS, untilReset)) };
 }
 
 // Shared host/proxy allowlist. Never expose identity, plan, credits or tokens.
