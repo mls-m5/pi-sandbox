@@ -31,7 +31,7 @@ import {
   logoutApiProfile,
   readApiProfile,
 } from './api-auth.js';
-import { validate } from './config.js';
+import { RESERVED_SLOTS, SLOT_PATTERN, validate } from './config.js';
 import {
   CLAUDE_VERSION,
   checkClaudeToken,
@@ -73,6 +73,7 @@ Usage:
   pis [--project ID_OR_NAME] --claude [-- CLAUDE_ARGS...] # same as --agent claude
   pis [--project ID_OR_NAME] --claude --wait-claude # on a usage limit, wait for reset, continue
   pis [--project ID_OR_NAME] --claude --keep-going # ask Claude to continue until it says PIS-DONE
+  pis [--project ID_OR_NAME] [--claude] --slot NAME # another agent in the same folder (own history; talks only to the main agent)
   pis [--project ID_OR_NAME] --wait-codex # wait for quota, resume saved Pi task
   pis [--project ID_OR_NAME] [--fresh] --auto-wait-codex [-- PI_ARGS...]
   pis --login claude                 # global Claude subscription token (setup-token)
@@ -233,6 +234,7 @@ export function parse(argv) {
       [
         '--project',
         '--agent',
+        '--slot',
         '--name',
         '--from',
         '--codex-account',
@@ -401,6 +403,11 @@ export function parse(argv) {
     '--wait-claude is only valid for a normal Claude launch.',
   );
   assert(!options.name || action === 'new', '--name is only valid with --new.');
+  assert(
+    !options.slot ||
+      (!action && SLOT_PATTERN.test(options.slot) && !RESERVED_SLOTS.includes(options.slot)),
+    '--slot NAME starts an agent slot (lowercase letters, digits, dashes; max 16, not "main" or "update"); not valid with management commands.',
+  );
   assert(
     !options.from || ['new', 'env-new'].includes(action),
     '--from is only valid with --new or --env-new.',
@@ -820,7 +827,17 @@ export async function main(argv = process.argv.slice(2)) {
     );
     return 0;
   }
-  if (options.agent) config = { ...config, agent: options.agent };
+  if (options.slot && !config.slots?.[options.slot]) {
+    // Starting an unknown slot declares it (no role, full write access); edit with pis --edit.
+    const updated = { ...config, slots: { ...config.slots, [options.slot]: {} } };
+    await store.save(updated, config);
+    config = store.load(config.id);
+    console.error(
+      `pis: created agent slot ${options.slot} for ${config.name || config.id}. Set its role and write folders with pis --edit (slots.${options.slot}).`,
+    );
+  }
+  const slotAgent = options.slot ? config.slots[options.slot].agent : undefined;
+  if (options.agent || slotAgent) config = { ...config, agent: options.agent || slotAgent };
   if (options.action === 'edit') return edit(store, config);
   validate(config, { storage: store.root });
   const projectConfig = config;

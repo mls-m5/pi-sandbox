@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
-import { assert, atomicWrite, directory, privateDir, run, within } from './util.js';
+import { assert, atomicWrite, directory, privateDir, run, withLock, within } from './util.js';
 import { prepareProxy } from './proxy-runtime.js';
 import {
   CODEX_RESUME_NOTICE,
@@ -38,10 +38,12 @@ import {
 } from './environments.js';
 import {
   formatMessages,
+  effectiveNetwork,
   formatWakeNotice,
   markDelivered,
   networkEvent,
   pendingMessages,
+  slotIdentity,
   startNetworkServer,
   startWakeWatcher,
 } from './network.js';
@@ -236,12 +238,14 @@ export function launchArgs(
     gitIdentity,
     startupStarted,
     network,
+    slot,
+    write,
     selinux = false,
     tty = Boolean(process.stdin.isTTY && process.stdout.isTTY && interactiveOutput(command)),
     stdinIsTTY = Boolean(process.stdin.isTTY),
     uid = process.getuid(),
     gid = process.getgid(),
-    name = `pis-${config.id}-${randomBytes(5).toString('hex')}`,
+    name = `pis-${config.id}-${slot ? `${slot}-` : ''}${randomBytes(5).toString('hex')}`,
   } = {},
 ) {
   assert(
@@ -262,7 +266,10 @@ export function launchArgs(
     isClaude || !claudeProxy,
     'The Claude subscription proxy is only available to Claude Code.',
   );
-  const state = path.join(store.projectDir(config.id), isClaude ? 'claude-state' : 'state');
+  const home = slot
+    ? path.join(store.projectDir(config.id), 'slots', slot)
+    : store.projectDir(config.id);
+  const state = path.join(home, isClaude ? 'claude-state' : 'state');
   const sharedLabel = selinux ? ',z' : '';
   const privateLabel = selinux ? ',Z' : '';
   // Print/JSON Pi modes read piped stdin to EOF. When the host input is a
@@ -296,8 +303,7 @@ export function launchArgs(
     `PI_CODING_AGENT_SESSION_DIR=${CONTAINER_HOME}/.pi/agent/sessions`,
     '--env',
     'PI_SKIP_VERSION_CHECK=1',
-    '--volume',
-    `${config.root}:${config.root}:rw${sharedLabel}`,
+    ...projectMounts(config.root, write, sharedLabel),
     '--volume',
     `${state}:${CONTAINER_HOME}:rw${privateLabel}`,
   ];
@@ -433,19 +439,101 @@ export async function launch(store, config, options) {
 
 const RESTART = Symbol('restart-after-approved-packages');
 
+/**
+ * The project folder mount. With a slot's write list the folder is read-only except .git (so
+ * the slot can commit and add worktrees) and the listed folders.
+ */
+export function projectMounts(root, write, label = '') {
+  if (!write) return ['--volume', `${root}:${root}:rw${label}`];
+  const mounts = ['--volume', `${root}:${root}:ro${label}`];
+  const git = path.join(root, '.git');
+  if (fs.existsSync(git) && fs.lstatSync(git).isDirectory())
+    mounts.push('--volume', `${git}:${git}:rw${label}`);
+  for (const folder of write) {
+    const target = path.join(root, folder);
+    mounts.push('--volume', `${target}:${target}:rw${label}`);
+  }
+  return mounts;
+}
+
+/** Text appended to the system prompt of a slot agent, or of a main agent that has slots. */
+export function slotInstructions(config, slot) {
+  const main = config.name || config.id;
+  const slots = config.slots || {};
+  if (slot) {
+    const { role, write } = slots[slot] || {};
+    return [
+      `[pis] You are agent slot "${slot}" of project ${main}. Other agents (the main agent and possibly other slots) work in this same folder at the same time.`,
+      role ? `Your role: ${role}` : '',
+      write
+        ? `You may write only in: ${write.join(', ')} (and .git). The rest of the project is read-only for you.`
+        : "Change only files that belong to your task; do not touch or revert other agents' changes.",
+      'For commits, use your own git worktree and branch inside a folder you may write. Never commit to, merge into or switch branches of the main working tree: only the main agent merges your work.',
+      `You can message only the main agent ("${main}") with send_message. Send it a short note when your work is ready to merge or when you need something (for example an apt package); do not chat.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+  const names = Object.keys(slots);
+  if (!names.length) return undefined;
+  return [
+    `[pis] This project has agent slots working in the same folder: ${names
+      .map((name) => `${main}/${name}${slots[name].role ? ` (${slots[name].role.slice(0, 200)})` : ''}`)
+      .join('; ')}.`,
+    'They commit on their own worktrees/branches; you are the only agent that merges their work into the main working tree. They can message only you; reach them with send_message by name.',
+  ].join('\n');
+}
+
+/** A slot never builds while another agent may hold the project lock, unless it can take it. */
+async function slotImage(store, config, options) {
+  const plan = imagePlan(config);
+  const exists = spawnSync('podman', ['image', 'exists', plan.image], {
+    env: podmanEnvironment(config),
+  });
+  if (exists.error) throw exists.error;
+  if (exists.status === 0) return plan;
+  try {
+    return await store.projectLock(config.id, () => ensureImage(store, config, options));
+  } catch (error) {
+    if (error.code !== 'PIS_LOCKED') throw error;
+    throw new Error(
+      `The image for this slot (${plan.image}) is not built yet and the main agent holds the project lock. Stop the main agent or run pis --build${config.agent === 'claude' ? ' --claude' : ''} when it is not running, then start the slot again.`,
+    );
+  }
+}
+
 async function launchOnce(store, config, options) {
   let built = false,
     maintenanceReady = false;
+  const slot = options.slot;
   options.startupProgress?.('project_lock');
-  return store
-    .projectLock(
-      config.id,
+  // A slot has its own lock and home; the main agent keeps the project lock.
+  const lockAgent = slot
+    ? (action) => {
+        privateDir(path.join(store.projectDir(config.id), 'slots'));
+        const dir = store.agentDir(config.id, slot);
+        privateDir(dir);
+        return withLock(path.join(dir, 'agent.lock'), action);
+      }
+    : (action) => store.projectLock(config.id, action);
+  return lockAgent(
       async () => {
         // Re-read and validate after acquiring exclusivity (configuration may have changed).
         config = store.load(config.id);
         // A per-launch --claude/--agent override must never be saved or break stale-config checks.
         const storedConfig = config;
         if (options.agent) config = { ...config, agent: options.agent };
+        const slotConfig = slot ? config.slots?.[slot] : undefined;
+        if (slot) {
+          assert(slotConfig, `Unknown agent slot ${slot}; start it with pis --slot ${slot} to create it.`);
+          if (!options.agent && slotConfig.agent) config = { ...config, agent: slotConfig.agent };
+          assert(
+            !options.waitCodex && !options.autoWaitCodex && !options.buildOnly,
+            'Agent slots do not support --wait-codex, --auto-wait-codex or build commands.',
+          );
+          for (const folder of slotConfig.write || [])
+            fs.mkdirSync(path.join(config.root, folder), { recursive: true });
+        }
         const isClaude = config.agent === 'claude';
         if (options.addDefaultExtensions)
           assert(
@@ -530,15 +618,26 @@ async function launchOnce(store, config, options) {
         }
         const { selectUpdateImage, scheduleUpdates } = await import('./updates.js');
         // Managed updates are per project and not environment-aware yet.
+        if (slot)
+          assert(
+            environment || !config.updates?.enabled,
+            'Agent slots need managed updates off for the project (pis --updates off) or a shared environment.',
+          );
         const managed =
-          options.rebuild || environment ? undefined : await selectUpdateImage(store, config);
+          options.rebuild || environment || slot
+            ? undefined
+            : await selectUpdateImage(store, config);
         options.startupProgress?.('preparing_image');
-        const plan = managed || (await ensureImage(store, config, options));
+        const plan =
+          managed ||
+          (slot && !environment
+            ? await slotImage(store, config, options)
+            : await ensureImage(store, config, options));
         built = Boolean(plan.built);
         progress('Image ready.');
         options.startupProgress?.('image_ready');
-        maintenanceReady = true;
-        if (!config.environment) scheduleUpdates(store, config);
+        maintenanceReady = !slot;
+        if (!config.environment && !slot) scheduleUpdates(store, config);
         if (options.installedPackages?.length) {
           assert(
             options.installedPackages.every((pkg) => config.image.packages.includes(pkg)),
@@ -549,13 +648,16 @@ async function launchOnce(store, config, options) {
         if (options.buildOnly) return 0;
         // Messages that arrived while no agent ran are delivered once, as one clearly marked
         // prompt, only when the user supplied no prompt of their own. Otherwise they stay queued.
+        // Projects with slots but no network get a private one; a slot has its own address.
+        config = { ...config, network: effectiveNetwork(config) };
+        const netConfig = slot ? slotIdentity(config, slot) : config;
         const networkOn = Boolean(config.network) && runsAgentTask(options, isClaude);
         const pending =
-          networkOn && options.args.length === 0 ? pendingMessages(store, config) : [];
+          networkOn && options.args.length === 0 ? pendingMessages(store, netConfig) : [];
         const agentArgs = pending.length
           ? [
               formatMessages(
-                config,
+                netConfig,
                 pending.map((entry) => entry.message),
                 { startup: true },
               ),
@@ -573,14 +675,16 @@ async function launchOnce(store, config, options) {
                       store,
                       config.id,
                       within(config.root, options.cwd) ? options.cwd : config.root,
+                      slot,
                     ),
                   })
                 : piCommand(agentArgs, options.fresh);
         if (isClaude) {
           prepareClaudeSettings(store, config.id, {
             disableAttribution: config.claudeDisableAttribution !== false,
+            slot,
           });
-          if (hasLegacyClaudeCredential(store, config.id)) {
+          if (!slot && hasLegacyClaudeCredential(store, config.id)) {
             if (claudeToken) {
               // A stale login inside the sandbox can override the proxy placeholder and fail with
               // 401. The host token (via the proxy) is the only supported credential.
@@ -593,7 +697,12 @@ async function launchOnce(store, config, options) {
                 'pis: warning: an old per-project Claude login with REAL tokens is still in this sandbox state and no host login is saved. Run pis --login claude, then it is removed at the next start.',
               );
           }
-        } else privateDir(path.join(store.projectDir(config.id), 'state'));
+        } else privateDir(path.join(store.agentDir(config.id, slot), 'state'));
+        // Slot role and merge rules (or, for a main agent with slots, who its slots are).
+        const instructions = runsAgentTask(options, isClaude)
+          ? slotInstructions(config, slot)
+          : undefined;
+        if (instructions) command.splice(1, 0, '--append-system-prompt', instructions);
         // Claude can only propose host actions through the image-owned MCP server; the
         // user still approves on the host after the container has stopped.
         const claudeHostRequests =
@@ -643,6 +752,7 @@ async function launchOnce(store, config, options) {
             progress(`Preparing ${config.credentials.proxy.provider} credential proxy…`);
             options.startupProgress?.('preparing_proxy');
             proxy = await prepareProxy(store, config, {
+              slot,
               upstream: options.proxyUpstream,
               codexAuthFetch: options.codexAuthFetch,
               bergetCatalogFetch: options.bergetCatalogFetch,
@@ -659,8 +769,11 @@ async function launchOnce(store, config, options) {
           );
           // Environment followers keep Git push proposals but cannot propose packages.
           if (claudeHostRequests)
-            aptRequests = await startAptRequestServer(config, store, { gitOnly: follower, follower });
-          if (networkOn) messageNetwork = await startNetworkServer(config, store);
+            aptRequests = await startAptRequestServer(config, store, {
+              gitOnly: follower || Boolean(slot),
+              follower: follower || Boolean(slot),
+            });
+          if (networkOn) messageNetwork = await startNetworkServer(netConfig, store);
           if (
             !isClaude &&
             options.mode === 'pi' &&
@@ -671,7 +784,10 @@ async function launchOnce(store, config, options) {
             process.stdout.isTTY &&
             process.stderr.isTTY
           )
-            aptRequests = await startAptRequestServer(config, store, { gitOnly: follower, follower });
+            aptRequests = await startAptRequestServer(config, store, {
+              gitOnly: follower || Boolean(slot),
+              follower: follower || Boolean(slot),
+            });
           const launchOptions = {
             cwd: options.cwd,
             image: plan.image,
@@ -682,6 +798,8 @@ async function launchOnce(store, config, options) {
             gitIdentity: prepareGitIdentity(store, config),
             startupStarted: showProgress ? startupStarted : undefined,
             network: options.network,
+            slot,
+            write: slotConfig?.write,
             selinux: info.host.security.selinuxEnabled,
           };
           // Validate the invocation before consuming any messages.
@@ -689,12 +807,12 @@ async function launchOnce(store, config, options) {
           if (pending.length) {
             // Only the atomic claim's winners belong in the start prompt. A sender may have
             // recalled a cached entry while sockets/proxies were being prepared.
-            const claimed = markDelivered(store, config, pending);
+            const claimed = markDelivered(store, netConfig, pending);
             const promptIndex = command.indexOf(agentArgs[0]);
             command.splice(
               promptIndex,
               1,
-              ...(claimed.length ? [formatMessages(config, claimed, { startup: true })] : []),
+              ...(claimed.length ? [formatMessages(netConfig, claimed, { startup: true })] : []),
             );
             invocation = launchArgs(store, config, command, {
               ...launchOptions,
@@ -725,9 +843,9 @@ async function launchOnce(store, config, options) {
           )
             wake = startWakeWatcher({
               server: messageNetwork,
-              onFire: () => networkEvent(store, config, 'wake: idle with queued messages, stopping'),
+              onFire: () => networkEvent(store, netConfig, 'wake: idle with queued messages, stopping'),
               ...(options.wakeTiming || {}), // test-only knob; not reachable from the CLI
-              hasMessages: () => pendingMessages(store, config, 1).length > 0,
+              hasMessages: () => pendingMessages(store, netConfig, 1).length > 0,
               stopContainer,
             });
           if (isClaude && options.waitClaude && interactiveOutput(command))
@@ -790,13 +908,13 @@ async function launchOnce(store, config, options) {
         }
         if (wake?.fired && !proposal) {
           assert(containerStopped, 'Cannot confirm sandbox shutdown; no restart was performed.');
-          const claimed = markDelivered(store, config, pendingMessages(store, config));
+          const claimed = markDelivered(store, netConfig, pendingMessages(store, netConfig));
           if (claimed.length) {
             console.error(
               `pis: network ${config.network}: Claude was idle with ${claimed.length} queued message${claimed.length === 1 ? '' : 's'}; restarting it with --continue so it reads them.`,
             );
-            networkEvent(store, config, `wake: restarting with ${claimed.length}`);
-            return { type: RESTART, packages: [], notice: formatWakeNotice(config, claimed) };
+            networkEvent(store, netConfig, `wake: restarting with ${claimed.length}`);
+            return { type: RESTART, packages: [], notice: formatWakeNotice(netConfig, claimed) };
           }
         }
         if (proposal) {

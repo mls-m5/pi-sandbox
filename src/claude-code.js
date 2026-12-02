@@ -54,8 +54,8 @@ function privateDirectory(dir) {
 }
 
 /** Per-project Claude home (sessions, settings, history). Never holds the host token. */
-export function claudeState(store, id) {
-  const project = store.projectDir(id);
+export function claudeState(store, id, slot) {
+  const project = store.agentDir(id, slot);
   assert(fs.realpathSync(project) === project, 'Claude project storage must not contain symlinks.');
   const home = privateDirectory(path.join(project, 'claude-state'));
   const config = privateDirectory(path.join(home, '.claude'));
@@ -63,8 +63,8 @@ export function claudeState(store, id) {
 }
 
 /** Refresh pis attribution defaults under the project lock, preserving other settings. */
-export function prepareClaudeSettings(store, id, { disableAttribution = true } = {}) {
-  const state = claudeState(store, id);
+export function prepareClaudeSettings(store, id, { disableAttribution = true, slot } = {}) {
+  const state = claudeState(store, id, slot);
   if (!disableAttribution) return state;
   const file = path.join(state.config, 'settings.json');
   const message = 'Cannot prepare sandbox Claude settings (invalid or unsafe settings.json).';
@@ -416,10 +416,10 @@ const CLAUDE_SESSION_OR_NONINTERACTIVE = new Set([
  * directory. Claude stores them as <config>/projects/<cwd with non-alphanumerics -> '-'>/*.jsonl;
  * if that layout differs we simply never add --continue (a new session), never fail.
  */
-export function claudeHasSession(store, id, cwd) {
+export function claudeHasSession(store, id, cwd, slot) {
   try {
     const dir = path.join(
-      store.projectDir(id),
+      store.agentDir(id, slot),
       'claude-state',
       '.claude',
       'projects',

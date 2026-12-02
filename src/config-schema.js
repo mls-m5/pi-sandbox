@@ -57,6 +57,24 @@ export const PROJECT_SCHEMA = {
       description:
         'Give the sandbox the host global Git user.name/user.email as lowest-precedence defaults, refreshed at each launch. A sandbox ~/.gitconfig or repository setting overrides them. Nothing else from the host Git configuration is copied. Set false to disable.',
     },
+    slots: {
+      type: 'object',
+      description:
+        'Optional agent slots: extra agents in this project folder, started with pis --slot NAME (created here automatically). Each slot has its own sessions/history, talks only to the main agent and cannot request apt packages. See docs/slots.md.',
+      additionalProperties: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          role: { type: 'string', maxLength: 2000, description: 'Role text added to the slot agent\'s system prompt.' },
+          write: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Folders (relative to the project) the slot may write. When set, the rest of the project is mounted read-only except .git. Omit for full write access.',
+          },
+          agent: { enum: ['pi', 'claude'], description: 'Agent for this slot; defaults to the project agent.' },
+        },
+      },
+    },
     keepGoing: {
       type: 'boolean',
       default: false,

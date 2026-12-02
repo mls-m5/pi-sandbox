@@ -58,7 +58,7 @@ function stateRecord(file) {
 export async function prepareProxy(
   store,
   config,
-  { upstream, codexAuthFetch, bergetCatalogFetch } = {},
+  { upstream, codexAuthFetch, bergetCatalogFetch, slot } = {},
 ) {
   const settings = { ...DEFAULT_PROXY, ...config.credentials.proxy };
   const isCodex = settings.provider === 'openai-codex';
@@ -116,7 +116,7 @@ export async function prepareProxy(
       ...(lookup ? { lookup } : {}),
       ...(upstream ? { upstream } : {}),
     });
-    const state = path.join(store.projectDir(config.id), 'state');
+    const state = path.join(store.agentDir(config.id, slot), 'state');
     privateDir(state);
     const agent = stateDirectory(stateDirectory(state, '.pi'), 'agent');
     const models = stateRecord(path.join(agent, 'models.json'));

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { assert, lockOwnerState, run } from './util.js';
+import { SLOT_PATTERN } from './config.js';
 
 export function maintenanceEnvironment(source = process.env) {
   const keys = [
@@ -282,6 +283,28 @@ export function recoverProjectLocks(store, { cwd, project, dryRun = false, ...de
       ...dependencies,
     }),
   );
+  // Agent slot locks: only that slot's containers (pis-<id>-<slot>-*) block recovery.
+  const slotsDir = path.join(dir, 'slots');
+  let slots = [];
+  try {
+    slots = fs.readdirSync(slotsDir).filter((name) => SLOT_PATTERN.test(name)).sort();
+  } catch (error) {
+    if (error.code !== 'ENOENT')
+      locks.push({ scope: 'slots', status: 'blocked', reason: 'Cannot inspect agent slot locks.' });
+  }
+  for (const slot of slots) {
+    const file = path.join(slotsDir, slot, 'agent.lock');
+    if (!fs.existsSync(file)) continue;
+    const containers = dependencies.containers || projectContainers;
+    locks.push(
+      recoverLock(file, `slot ${slot}`, {
+        dryRun,
+        projectId: selected.id,
+        ...dependencies,
+        containers: (id) => containers(id).filter((name) => name.startsWith(`pis-${id}-${slot}-`)),
+      }),
+    );
+  }
   const updates = path.join(dir, 'updates.lock');
   try {
     fs.lstatSync(updates);

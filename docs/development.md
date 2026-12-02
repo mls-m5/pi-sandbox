@@ -16,6 +16,7 @@ Start with `AGENTS.md` for contribution/security rules and `README.md` for opera
 | Web controller, dummy agent, RPC adapter | Frozen in [legacy/](../legacy/README.md) | `legacy/` (not in `npm run check`) |
 | Claude usage-limit wait (`--wait-claude`) | [Claude Code](claude-code.md#waiting-out-a-usage-limit---wait-claude) | `src/claude-wait.js`, limit hook in `src/claude-code.js`, wiring in `src/container.js` |
 | Shared environments (one image for many projects) | [Environments](environments.md), [design](shared-base-image-plan.md) | `src/environments.js`, `src/image-plan.js`, `src/container.js`, `src/cli.js` |
+| Agent slots (several agents in one folder) | [Slots](slots.md) | `src/container.js` (`projectMounts`, `slotInstructions`, slot lock), `src/network.js` (`slotIdentity`, `effectiveNetwork`), `src/config.js` |
 | Agent message network between projects | [Network](network.md) | `src/network.js`, `src/runtime/network-client.mjs`, `src/runtime/network-tools.mjs`, `src/runtime/claude-host-mcp.mjs` |
 | GNOME quota display/install | [GNOME README](../gnome-codex-usage/README.md) | `gnome-codex-usage/` |
 

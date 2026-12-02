@@ -8,7 +8,40 @@ import net from 'node:net';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { assert, privateDir, readJson } from './util.js';
-import { ID_PATTERN, NAME_PATTERN, NETWORK_PATTERN } from './config.js';
+import {
+  ID_PATTERN,
+  NAME_PATTERN,
+  NETWORK_PATTERN,
+  RESERVED_SLOTS,
+  SLOT_NETWORK_PREFIX,
+  SLOT_PATTERN,
+} from './config.js';
+
+// A network address is a project ID (main agent) or <project id>-<slot> (an agent slot).
+const ADDRESS_PATTERN = /^[a-z0-9]{5}(?:-[a-z0-9][a-z0-9-]{0,15})?$/;
+
+function slotNames(slots) {
+  if (!slots || typeof slots !== 'object' || Array.isArray(slots)) return [];
+  return Object.keys(slots).filter((name) => SLOT_PATTERN.test(name) && !RESERVED_SLOTS.includes(name));
+}
+
+/** The network a project's agents use: its own, or a private one when it only has slots. */
+export function effectiveNetwork(config) {
+  if (config.network) return config.network;
+  return slotNames(config.slots).length ? `${SLOT_NETWORK_PREFIX}${config.id}` : undefined;
+}
+
+/** Network identity of one agent slot (the main agent uses the project config itself). */
+export function slotIdentity(config, slot) {
+  return {
+    ...config,
+    id: `${config.id}-${slot}`,
+    name: `${config.name || config.id}/${slot}`,
+    project: config.id,
+    slot,
+    network: effectiveNetwork(config),
+  };
+}
 
 export const NETWORK_LIMITS = {
   textBytes: 16 * 1024,
@@ -67,17 +100,28 @@ function registeredProjects(store) {
       const raw = readJson(store.configPath(entry.name));
       if (raw?.id !== entry.name || typeof raw.root !== 'string' || !path.isAbsolute(raw.root))
         continue;
-      if (typeof raw.network !== 'string' || !NETWORK_PATTERN.test(raw.network)) continue;
-      projects.push({
+      const network =
+        typeof raw.network === 'string' && NETWORK_PATTERN.test(raw.network)
+          ? raw.network
+          : effectiveNetwork({ id: raw.id, slots: raw.slots });
+      if (!network) continue;
+      const main = {
         id: raw.id,
+        project: raw.id,
         root: raw.root,
-        network: raw.network,
+        network,
         ...(typeof raw.environment === 'string' && NETWORK_PATTERN.test(raw.environment)
           ? { environment: raw.environment }
           : {}),
         agent: raw.agent === 'claude' ? 'claude' : 'pi',
         ...(typeof raw.name === 'string' && NAME_PATTERN.test(raw.name) ? { name: raw.name } : {}),
-      });
+      };
+      projects.push(main);
+      for (const slot of slotNames(raw.slots))
+        projects.push({
+          ...slotIdentity(main, slot),
+          agent: ['pi', 'claude'].includes(raw.slots[slot]?.agent) ? raw.slots[slot].agent : main.agent,
+        });
     } catch {
       // Unreadable or in-progress file: that project is simply not a peer.
     }
@@ -114,6 +158,8 @@ function restrictedTo(store, project, cache) {
 }
 
 function mayExchange(store, a, b, cache) {
+  // Agent slots talk only to their own project's main agent, never to each other or outsiders.
+  if (a.slot || b.slot) return (a.project ?? a.id) === (b.project ?? b.id) && !(a.slot && b.slot);
   const forA = restrictedTo(store, a, cache);
   const forB = restrictedTo(store, b, cache);
   return (!forA || forA.has(b.id)) && (!forB || forB.has(a.id));
@@ -125,6 +171,8 @@ function networkMembers(store, config) {
   // Use the saved environment, so an edit applies without restarting the agent.
   const self = all.find((project) => project.id === config.id) || {
     id: config.id,
+    project: config.project ?? config.id,
+    ...(config.slot ? { slot: config.slot } : {}),
     ...(config.environment ? { environment: config.environment } : {}),
   };
   return { self, others: all.filter((project) => project.id !== config.id) };
@@ -142,7 +190,7 @@ function resolvePeer(store, config, selector) {
     const { others } = networkMembers(store, config);
     assert(
       !others.some((p) => p.id === selector || p.name === selector),
-      `Messages to "${String(selector).slice(0, 64)}" are not allowed: in this environment followers exchange messages only with its owners. Use list_peers.`,
+      `Messages to "${String(selector).slice(0, 64)}" are not allowed: agent slots talk only to their main agent, and in an owners-only environment followers talk only to its owners. Use list_peers.`,
     );
   }
   assert(
@@ -158,6 +206,7 @@ function projectAddress(project) {
     name: label(project),
     id: project.id,
     agent: project.agent,
+    ...(project.slot ? { slot: project.slot } : {}),
     // A display hint only: never expose the full host path or terminal controls.
     ...(!CONTROL.test(folder) ? { folder } : {}),
   };
@@ -184,7 +233,7 @@ function recentSends(store, config, now) {
       fs.rmSync(path.join(dir, name), { force: true });
       continue;
     }
-    sends.push({ time, to: name.split('-')[2] });
+    sends.push({ time, to: name.split('-').slice(2).join('-') });
   }
   return sends;
 }
@@ -208,10 +257,8 @@ export function sendMessage(store, config, { to, text, reply_to: replyTo } = {},
   if (reply.id !== config.id)
     assert(
       reply.id === recipient.id ||
-        peersOf(store, { id: recipient.id, network: config.network, environment: recipient.environment }).some(
-          (p) => p.id === reply.id,
-        ),
-      `${label(recipient)} is not allowed to message ${label(reply)}: in this environment followers exchange messages only with its owners.`,
+        peersOf(store, recipient).some((p) => p.id === reply.id),
+      `${label(recipient)} is not allowed to message ${label(reply)} (agent slot or owners-only environment rules).`,
     );
   const sends = recentSends(store, config, now);
   assert(
@@ -308,7 +355,7 @@ function ownMessage(file, config, id) {
 function inboxDirectories(store, config) {
   const root = sub(store, config.network, 'inbox');
   return fs.readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && ID_PATTERN.test(entry.name))
+    .filter((entry) => entry.isDirectory() && ADDRESS_PATTERN.test(entry.name))
     .map((entry) => path.join(root, entry.name));
 }
 

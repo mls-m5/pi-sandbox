@@ -16,6 +16,8 @@ For running terminal Pi sessions, setting `network` also enables automatic inbox
 
 Peer lookup reads only `id`, `name`, `root`, `network` and `agent` from each project file and ignores everything else; it does not use the strict configuration validator. A `pis` process started before an upgrade therefore keeps delivering messages even though newer pis versions have written fields it does not know (for example `examples.networkWake`). Unreadable project files just stop being peers. Code changes still reach an already running agent only after it is restarted.
 
+**Agent slots** ([slots.md](slots.md)) are addressed as `<project>/<slot>` and exchange messages only with their own project's main agent (host-enforced, both directions). A project with slots but no `network` uses a private network `slots-<id>`.
+
 ## Tools
 
 Offered to Pi (extension `network-tools.mjs`) and Claude Code (MCP server `pis-host`, tools `mcp__pis-host__…`) whenever the launch runs an agent task, including print mode, but not `--bash`/`--exec`/management/`--help` runs or web RPC:

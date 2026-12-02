@@ -211,7 +211,7 @@ test('messages "owners": followers only exchange messages with their environment
   assert.deepEqual(peers('worker'), ['boss']);
   assert.deepEqual(peers('boss'), ['helper', 'outsider', 'worker']);
   assert.deepEqual(peers('outsider'), ['boss']);
-  assert.throws(() => sendMessage(store, projects.helper, { to: 'worker', text: 'hi' }), /not allowed: in this environment followers exchange messages only with its owners/);
+  assert.throws(() => sendMessage(store, projects.helper, { to: 'worker', text: 'hi' }), /not allowed: .*owners-only environment followers talk only to its owners/);
   assert.throws(() => sendMessage(store, projects.outsider, { to: 'helper', text: 'hi' }), /not allowed/);
   assert.throws(() => sendMessage(store, projects.boss, { to: 'helper', text: 'hi', reply_to: 'worker' }), /not allowed/);
   assert.throws(() => sendMessage(store, projects.helper, { to: 'nobody', text: 'hi' }), /Unknown recipient/);

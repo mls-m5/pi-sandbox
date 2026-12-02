@@ -9,6 +9,11 @@ import { HINTS, SCHEMA_REFERENCE } from './config-schema.js';
 export const ID_PATTERN = /^[a-z0-9]{5}$/;
 export const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 export const NETWORK_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export const SLOT_PATTERN = /^[a-z0-9][a-z0-9-]{0,15}$/;
+// "update" would collide with update-probe container names (pis-<id>-update-*).
+export const RESERVED_SLOTS = ['main', 'update'];
+// Projects with agent slots but no network get this private one (main agent + its slots only).
+export const SLOT_NETWORK_PREFIX = 'slots-';
 const RESERVED = [
   '/etc',
   '/usr',
@@ -33,6 +38,39 @@ function object(value, keys, label) {
   for (const key of Object.keys(value))
     assert(keys.includes(key), `Unknown field: ${label}.${key}`);
 }
+/** Agent slots: extra agents in the same project folder (see docs/slots.md). */
+export function validateSlots(slots) {
+  object(slots, Object.keys(slots), 'slots');
+  for (const [name, slot] of Object.entries(slots)) {
+    assert(
+      SLOT_PATTERN.test(name) && !RESERVED_SLOTS.includes(name),
+      `Invalid slot name "${name.slice(0, 40)}": lowercase letters, digits and dashes, max 16, not "main" or "update".`,
+    );
+    object(slot, ['role', 'write', 'agent'], `slots.${name}`);
+    if (slot.role !== undefined)
+      assert(
+        typeof slot.role === 'string' && slot.role.length <= 2000,
+        `slots.${name}.role must be text (max 2000 characters).`,
+      );
+    if (slot.agent !== undefined)
+      assert(['pi', 'claude'].includes(slot.agent), `slots.${name}.agent must be "pi" or "claude".`);
+    if (slot.write !== undefined) {
+      strings(slot.write, `slots.${name}.write`);
+      for (const item of slot.write) {
+        const normal = path.posix.normalize(item);
+        assert(
+          !path.isAbsolute(item) &&
+            normal === item.replace(/\/$/, '') &&
+            normal !== '.' &&
+            !normal.startsWith('..') &&
+            normal.split('/')[0] !== '.git',
+          `slots.${name}.write entries must be folders inside the project, relative and normalized, not .git: ${item.slice(0, 80)}`,
+        );
+      }
+    }
+  }
+}
+
 function strings(value, label) {
   assert(
     Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0),
@@ -100,6 +138,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'claudeDisableAttribution',
       'hostGitIdentity',
       'keepGoing',
+      'slots',
       'environment',
       'network',
       'networkPush',
@@ -150,11 +189,17 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
     assert(typeof config.networkPush === 'boolean', 'networkPush must be true or false.');
   if (config.networkWake !== undefined)
     assert(typeof config.networkWake === 'boolean', 'networkWake must be true or false.');
-  if (config.network !== undefined)
+  if (config.network !== undefined) {
     assert(
       typeof config.network === 'string' && NETWORK_PATTERN.test(config.network),
       'network must be a lowercase name of letters, digits and dashes (max 32 characters).',
     );
+    assert(
+      !config.network.startsWith(SLOT_NETWORK_PREFIX),
+      `network names starting with ${SLOT_NETWORK_PREFIX} are reserved for agent slots.`,
+    );
+  }
+  if (config.slots !== undefined) validateSlots(config.slots);
   assert(
     typeof config.id === 'string' && ID_PATTERN.test(config.id),
     'Project id must be five lowercase letters/digits.',

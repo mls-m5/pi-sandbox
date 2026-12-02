@@ -28,6 +28,10 @@ export class Store {
   lock(action) {
     return withLock(path.join(this.root, 'registry.lock'), action);
   }
+  /** Home of one agent: the project directory, or slots/<slot> inside it. */
+  agentDir(id, slot) {
+    return slot ? path.join(this.projectDir(id), 'slots', slot) : this.projectDir(id);
+  }
   projectLock(id, action, options) {
     return withLock(path.join(this.projectDir(id), 'project.lock'), action, options);
   }

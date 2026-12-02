@@ -202,6 +202,10 @@ In `pis --edit`, set `credentials.env` to `[]` and `credentials.proxy` to `{ "pr
 
 Only literal host-loopback HTTP `/v1` is allowed (`127.0.0.1` or `[::1]`, optional port); public `custom` HTTPS rules remain unchanged. The sandbox uses the existing capability/Unix relay, not direct host networking. Only Chat Completions and configured profile models are admitted; Ollama management/download routes are blocked and no upstream auth is sent. `pis --logout ollama` removes the private setup, not the service/models or other logins. A loopback endpoint does not prove a tag is locally hosted—avoid cloud tags if required. See [setup, limits and verification gaps](docs/proxy.md#local-ollama-explicit-host-loopback-profile).
 
+## Several agents in one folder (agent slots)
+
+`pis --slot NAME` starts another agent in the same project folder with its own sessions and history, an optional role and optional write folders (the rest of the project is then read-only except `.git`). Slots talk only to the main agent, which is the one that merges their work. See [docs/slots.md](docs/slots.md).
+
 ## Agent messaging
 
 Setting a project's `network` lets it exchange messages with other projects on that network. A running terminal Pi checks its inbox automatically and an incoming message can start a model turn and use tokens. Interactive Claude gets messages through hooks, and an idle Claude with queued messages is stopped and restarted with `--continue` after about a minute (this discards any text you were typing). Set `"networkPush": false` to disable live delivery or `"networkWake": false` to disable only the restart, without leaving the network. No container that is not running is ever started. See [agent messaging](docs/network.md).
@@ -429,6 +433,7 @@ Real-container coverage includes package/custom instruction builds, absolute wor
 - [User-approved apt and host Git operations](docs/host-actions.md)
 - [Agent message network between projects (experimental)](docs/network.md)
 - [Host Git identity defaults](docs/git-identity.md)
+- [Agent slots: several agents in one folder](docs/slots.md)
 - [Known issues and resolved CNI warning](docs/known-issues.md)
 - [GNOME Codex quota indicator](gnome-codex-usage/README.md)
 - [API proxy: API-key profiles, local Ollama, OAuth, and security](docs/proxy.md)

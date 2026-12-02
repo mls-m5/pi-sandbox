@@ -1,0 +1,41 @@
+# Agent slots: several agents in one project folder
+
+Status: **implemented, tested with fake Podman only.** Not yet run with real agents.
+
+```sh
+pis                         # main agent (as before)
+pis --slot tester           # a second agent in the same folder; created on first use
+pis --claude --slot review  # a Claude slot
+```
+
+A slot is declared in the project configuration (`pis --edit`); `pis --slot NAME` adds an empty declaration the first time:
+
+```json
+"slots": {
+  "tester": { "role": "Write and run tests. Report failures to the main agent.", "write": ["test"] },
+  "review": { "role": "Review the main agent's commits.", "write": [] },
+  "ui": { "agent": "claude" }
+}
+```
+
+- `role`: text added to the slot agent's system prompt (`--append-system-prompt`, Pi and Claude).
+- `write`: folders (relative to the project) the slot may write. When set, the project folder is mounted **read-only** except `.git` (so the slot can commit and create worktrees) and these folders, which are created if missing. `[]` is a read-only reviewer. Omit it for full write access. This is enforced by the mounts, not just by the instructions.
+- `agent`: `pi` or `claude`; defaults to the project agent. `--claude`/`--agent` on the command line still win.
+
+Names: lowercase letters, digits and dashes, max 16; `main` and `update` are reserved.
+
+## What a slot gets
+
+- **Its own home**: `$PIS_HOME/projects/<id>/slots/<name>/state` (Pi) or `claude-state` (Claude), so sessions, history and `--continue` are separate from the main agent and other slots. Image, credentials, Git identity, mounts and proxy settings are the project's.
+- **Its own lock** (`slots/<name>/agent.lock`), so it runs while the main agent holds the project lock. Each slot runs once at a time.
+- **Instructions**: its role, the write rule, and the merge rule: commit on its own worktree/branch inside a folder it may write; never commit to, merge into or switch branches of the main working tree, because only the main agent merges. The main agent is told which slots exist and that it is the one that merges.
+- **Messaging only with the main agent**, both directions, host-enforced. Slots cannot reach each other or other projects, and other projects in the same network see only the main agent. A project with slots but no `network` gets a private network `slots-<id>` (names starting with `slots-` are reserved). Network push/wake/hooks work as for any agent ([network.md](network.md)).
+- **No apt requests**: a slot asks the main agent, which can request packages for the project. Git push proposals remain.
+
+## Limits
+
+- A slot never builds its image while the main agent runs: when the image is missing (for example a Claude slot in a Pi project), start the slot while the main agent is stopped, or run `pis --build` (`--claude` for a Claude image) first. In a shared environment slots build like any project.
+- Slots need managed updates off (`pis --updates off`) or a shared environment, and do not support `--wait-codex`/`--auto-wait-codex`.
+- Git in a shared folder: slots and the main agent share `.git`. Simultaneous Git commands can hit `index.lock`; worktrees avoid conflicts in the working tree but not every Git race. A read-only project folder also means a slot cannot `git checkout` in the main working tree, which is intended.
+- Claude Code may try to write project-local files such as `.claude/settings.local.json`; with a write list that fails (read-only), which is intended.
+- `pis --unlock` recovers a dead slot lock only when no container of that slot (`pis-<id>-<slot>-*`) exists. `pis --forget` refuses while any container of the project, slots included, exists.
