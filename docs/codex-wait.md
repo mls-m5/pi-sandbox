@@ -20,6 +20,8 @@ Account routing is separate from continuation: the proxy may select an enrolled 
 
 ## Automatic wait during a run
 
+`pis --wait` is the agent-neutral spelling: in a Codex project it means `--auto-wait-codex`, with Claude it means `--wait-claude`. It never selects the startup gate `--wait-codex`, because that always sends a continuation prompt.
+
 ```sh
 pis --auto-wait-codex
 # Or start a new long-running task:

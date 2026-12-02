@@ -151,3 +151,14 @@ test('unknown options recommend explicit argument forwarding', t => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Pass Pi\/Claude arguments after --/);
 });
+
+test('--wait selects the usage-limit wait of the agent in use', async () => {
+  const { parse, waitMode } = await import('../src/cli.js');
+  assert.equal(parse(['--wait']).wait, true);
+  assert.equal(parse(['--claude', '--wait']).agent, 'claude');
+  for (const bad of [['--wait', '--wait-claude'], ['--wait', '--auto-wait-codex'], ['--wait', '--list'], ['--wait', '--bash']])
+    assert.throws(() => parse(bad), /--wait/, bad.join(' '));
+  assert.deepEqual(waitMode({ agent: 'claude', credentials: { proxy: { provider: 'openai-codex' } } }), { waitClaude: true });
+  assert.deepEqual(waitMode({ agent: 'pi', credentials: { proxy: { provider: 'openai-codex' } } }), { autoWaitCodex: true });
+  assert.throws(() => waitMode({ agent: 'pi', credentials: { proxy: { provider: 'berget' } } }), /--wait needs Claude/);
+});

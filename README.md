@@ -83,7 +83,7 @@ Install official Claude Code on the host, then:
 pis --login claude          # once per host: official setup-token, hidden paste
 pis --claude                # official Claude Code in the container (= --agent claude); continues this directory's latest session when one exists
 pis --claude --fresh        # force a new session
-pis --claude --wait-claude  # on a usage limit: stop, wait for the reset (+5 min), continue the session
+pis --claude --wait         # on a usage limit: stop, wait for the reset (+5 min), continue the session (= --wait-claude)
 pis --claude --keep-going   # when Claude stops, ask it to continue until it ends with PIS-DONE
 pis --claude -- --resume    # Claude's own session selector
 ```
@@ -159,9 +159,10 @@ pis --wait-codex
 
 This opt-in mode checks host usage, then sleeps until five minutes after the reported reset (rechecking at least every 30 minutes with an account pool), considers an explicitly configured account pool, waits until the returned short/weekly limits allow work, then starts the latest saved Pi session with an English continuation prompt (**uses model quota**). Ctrl-C cancels. No container or model request runs while waiting. It requires the Codex proxy and a saved session; no `--fresh` or trailing agent arguments. Usage/auth/network errors stop safely without starting Pi. This flag alone does not monitor an already running agent or switch to paid API access. See [behavior, session selection and verification limits](docs/codex-wait.md).
 
-For automatic handling during a long-running **terminal Pi session**:
+For automatic handling during a long-running **terminal Pi session** (`pis --wait` picks this for Codex projects and `--wait-claude` for Claude):
 
 ```sh
+pis --wait                # = --auto-wait-codex in a Codex project
 pis --auto-wait-codex
 # New task, with automatic quota wait/resume enabled:
 pis --fresh --auto-wait-codex -- "Work through the agreed implementation plan and tests"

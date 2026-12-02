@@ -74,6 +74,7 @@ Offline tests cover the MCP protocol, the real proposal socket, rejection of mal
 
 ```sh
 pis --claude --wait-claude
+pis --claude --wait          # the same; --wait picks the wait of the agent in use
 ```
 
 Opt-in, per launch, interactive Claude only. The host proxy already sees every model response. When one is HTTP 429 and its headers (exhausted `anthropic-ratelimit-unified-5h/7d` window, the overall `-unified-reset`, or `retry-after`) show a reset at least one minute and at most eight days away, and no successful model response follows within 30 seconds, pis stops the container, **waits on the host until the reset plus five minutes** (checked in one-minute steps, so host suspend is handled; Ctrl-C cancels), and restarts Claude with `--continue` and a fixed English notice asking it to review state before repeating tool actions. The wait makes **no upstream requests**, and the restart uses tokens like any new turn.

@@ -71,11 +71,12 @@ export const HELP = `pis — project-scoped Pi sandbox (Linux / rootless Podman)
 Usage:
   pis [--project ID_OR_NAME] [--agent pi|claude] [--fresh] [-- AGENT_ARGS...]
   pis [--project ID_OR_NAME] --claude [-- CLAUDE_ARGS...] # same as --agent claude
-  pis [--project ID_OR_NAME] --claude --wait-claude # on a usage limit, wait for reset, continue
+  pis [--project ID_OR_NAME] [--claude] --wait # on a usage limit (Claude or Codex), wait for reset, continue
+  pis [--project ID_OR_NAME] --claude --wait-claude # same as --wait for Claude
   pis [--project ID_OR_NAME] --claude --keep-going # ask Claude to continue until it says PIS-DONE
   pis [--project ID_OR_NAME] [--claude] --slot NAME # another agent in the same folder (own history; talks only to the main agent)
   pis [--project ID_OR_NAME] --wait-codex # wait for quota, resume saved Pi task
-  pis [--project ID_OR_NAME] [--fresh] --auto-wait-codex [-- PI_ARGS...]
+  pis [--project ID_OR_NAME] [--fresh] --auto-wait-codex [-- PI_ARGS...] # same as --wait for Codex
   pis --login claude                 # global Claude subscription token (setup-token)
   pis --logout claude                # remove the saved Claude token (not revoked)
   pis --logout-claude                # also removes this project's old per-project copies
@@ -293,6 +294,9 @@ export function parse(argv) {
     } else if (key === '--keep-going' && equals === -1) {
       assert(!options.keepGoing, 'Repeated option: --keep-going');
       options.keepGoing = true;
+    } else if (key === '--wait' && equals === -1) {
+      assert(!options.wait, 'Repeated option: --wait');
+      options.wait = true;
     } else if (key === '--wait-claude' && equals === -1) {
       assert(!options.waitClaude, 'Repeated option: --wait-claude');
       options.waitClaude = true;
@@ -397,6 +401,11 @@ export function parse(argv) {
   assert(
     !options.keepGoing || (!action && !mode && options.agent !== 'pi'),
     '--keep-going is only valid for a normal Claude launch.',
+  );
+  assert(
+    !options.wait ||
+      (!action && !mode && !options.waitClaude && !options.waitCodex && !options.autoWaitCodex),
+    '--wait is only valid for a normal launch and replaces --wait-claude/--auto-wait-codex.',
   );
   assert(
     !options.waitClaude || (!action && !mode && options.agent !== 'pi'),
@@ -506,6 +515,15 @@ async function editJson(original, { dir, save, saved: savedPath }) {
   } finally {
     if (saved) fs.rmSync(draft, { force: true });
   }
+}
+
+/** --wait picks the agent's own usage-limit wait: Claude's, or Codex's in-session auto-wait. */
+export function waitMode(config) {
+  if (config.agent === 'claude') return { waitClaude: true };
+  if (config.credentials?.proxy?.provider === 'openai-codex') return { autoWaitCodex: true };
+  throw new Error(
+    '--wait needs Claude (--claude) or a Pi project using Codex (credentials.proxy.provider "openai-codex").',
+  );
 }
 
 export async function main(argv = process.argv.slice(2)) {
@@ -957,12 +975,14 @@ export async function main(argv = process.argv.slice(2)) {
     !options.keepGoing || config.agent === 'claude',
     '--keep-going needs the Claude agent (--claude or project agent claude).',
   );
+  const waitOptions = options.wait ? waitMode(config) : {};
   assert(
     !options.waitClaude || config.agent === 'claude',
     '--wait-claude needs the Claude agent (--claude or project agent claude).',
   );
   return launch(store, projectConfig, {
     ...options,
+    ...waitOptions,
     cwd,
     rebuild: ['rebuild', 'rebuild-defaults'].includes(options.action),
     addDefaultExtensions: options.action === 'rebuild-defaults',
