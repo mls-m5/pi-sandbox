@@ -30,8 +30,8 @@ test('the folder is mounted rw or ro at /pis/tools and the agent is told how to 
   const ro = launchArgs(store, config, ['pi'], { ...base, tools: { dir: '/t', writable: false }, selinux: true }).args;
   assert.ok(ro.includes(`/t:${TOOLS_DIR}:ro,z`));
   assert.ok(!launchArgs(store, config, ['pi'], base).args.some((arg) => arg.includes(TOOLS_DIR)));
-  assert.match(toolsInstructions({ writable: true }), /embuilder build MINIMAL.*APPENDS to PATH|APPENDS to PATH.*embuilder build MINIMAL/s);
-  assert.match(toolsInstructions({ writable: false }, { main: 'app' }), /read-only for you.*ask the main agent.*EM_CACHE/s);
+  assert.match(toolsInstructions({ writable: true }), /APPENDS to PATH.*embuilder build ALL.*EM_FROZEN_CACHE=1/s);
+  assert.match(toolsInstructions({ writable: false }, { main: 'app' }), /read-only for you.*ask the main agent.*missing library\/port.*do not copy the cache/s);
   assert.match(toolsInstructions({ writable: false }, { environment: { name: 'cpp' } }), /ask an owner/);
   assert.equal(toolsInstructions(undefined), undefined);
 });

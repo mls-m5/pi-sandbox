@@ -25,15 +25,29 @@ An `env.sh` should export the tool's variables and **append** to `PATH`, so a to
 
 Every agent's system prompt gets a short note:
 
-- **Writers**: install toolchains into `/pis/tools/<name>` and write `env.sh`. For emsdk: install and activate it in `/pis/tools/emsdk`, run `embuilder build MINIMAL` (or `ALL`) so read-only agents get a complete cache, and write `env.sh`:
+- **Writers**: install toolchains into `/pis/tools/<name>` and write `env.sh`. Add new versions beside old ones rather than deleting a tool others may be using.
+- **Readers**: the folder is read-only; ask the main agent (or an environment owner) by message for what is missing.
 
-  ```sh
-  export EMSDK=/pis/tools/emsdk EM_CONFIG=/pis/tools/emsdk/.emscripten
-  export PATH="$PATH:/pis/tools/emsdk:/pis/tools/emsdk/upstream/emscripten"
-  ```
+## Emscripten
 
-  Add new versions beside old ones rather than deleting a tool others may be using.
-- **Readers**: the folder is read-only; ask the main agent (or an environment owner) by message for what is missing. If Emscripten fails writing its cache, `export EM_CACHE=$HOME/.cache/emscripten` builds the missing libraries in the agent's own home.
+Emscripten writes to its cache (`/pis/tools/emsdk/upstream/emscripten/cache`) whenever a build needs a library *variant* or port that is not there yet (for example `-pthread`, exceptions, `-sUSE_SDL=2`), even in a finished installation. Read-only agents cannot, so the writer fills the cache for them:
+
+```sh
+cd /pis/tools && git clone https://github.com/emscripten-core/emsdk.git && cd emsdk
+./emsdk install latest && ./emsdk activate latest
+./upstream/emscripten/embuilder build ALL      # plus ports the project uses, e.g. sdl2
+# or: run the project's real web build once with the same flags
+```
+
+`/pis/tools/emsdk/env.sh`:
+
+```sh
+export EMSDK=/pis/tools/emsdk EM_CONFIG=/pis/tools/emsdk/.emscripten
+export PATH="$PATH:/pis/tools/emsdk:/pis/tools/emsdk/upstream/emscripten"
+[ -w /pis/tools/emsdk ] || export EM_FROZEN_CACHE=1
+```
+
+With `EM_FROZEN_CACHE` a read-only agent gets a clear "cache file is missing" error naming the library instead of `Read-only file system`, and its instructions tell it to message the writer with that name and its emcc flags. Copying the cache into the agent's home and pointing `EM_CACHE` there also works, but costs the whole cache (about 200 MB) per agent and misses later additions; it is the last resort. Unverified here: that the pinned emsdk honours `EM_FROZEN_CACHE` from the environment, and how long `embuilder build ALL` takes.
 
 ## Limits
 
