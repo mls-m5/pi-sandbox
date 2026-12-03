@@ -100,7 +100,7 @@ test('slots talk only to their own main agent, in a private network when the pro
   const appNet = { ...app, network: effectiveNetwork(app) };
   assert.equal(appNet.network, `slots-${app.id}`);
   assert.equal(effectiveNetwork(third), 'team');
-  assert.equal(effectiveNetwork(projects.app), undefined);
+  assert.equal(effectiveNetwork(projects.app), `slots-${app.id}`);
   const tester = slotIdentity(app, 'tester');
   assert.deepEqual(tester, { ...app, id: `${app.id}-tester`, name: 'app/tester', project: app.id, slot: 'tester', network: `slots-${app.id}` });
 

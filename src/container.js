@@ -648,7 +648,7 @@ async function launchOnce(store, config, options) {
         if (options.buildOnly) return 0;
         // Messages that arrived while no agent ran are delivered once, as one clearly marked
         // prompt, only when the user supplied no prompt of their own. Otherwise they stay queued.
-        // Projects with slots but no network get a private one; a slot has its own address.
+        // Projects without a network get a private one (main + slots); a slot has its own address.
         config = { ...config, network: effectiveNetwork(config) };
         const netConfig = slot ? slotIdentity(config, slot) : config;
         const networkOn = Boolean(config.network) && runsAgentTask(options, isClaude);

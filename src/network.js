@@ -25,10 +25,12 @@ function slotNames(slots) {
   return Object.keys(slots).filter((name) => SLOT_PATTERN.test(name) && !RESERVED_SLOTS.includes(name));
 }
 
-/** The network a project's agents use: its own, or a private one when it only has slots. */
+/**
+ * The network a project's agents use: its own, or else always a private one for the main agent
+ * and its slots, so a main agent started before a slot existed can still reach it.
+ */
 export function effectiveNetwork(config) {
-  if (config.network) return config.network;
-  return slotNames(config.slots).length ? `${SLOT_NETWORK_PREFIX}${config.id}` : undefined;
+  return config.network || `${SLOT_NETWORK_PREFIX}${config.id}`;
 }
 
 /** Network identity of one agent slot (the main agent uses the project config itself). */
@@ -103,8 +105,7 @@ function registeredProjects(store) {
       const network =
         typeof raw.network === 'string' && NETWORK_PATTERN.test(raw.network)
           ? raw.network
-          : effectiveNetwork({ id: raw.id, slots: raw.slots });
-      if (!network) continue;
+          : effectiveNetwork({ id: raw.id });
       const main = {
         id: raw.id,
         project: raw.id,

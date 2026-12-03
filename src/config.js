@@ -12,7 +12,7 @@ export const NETWORK_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const SLOT_PATTERN = /^[a-z0-9][a-z0-9-]{0,15}$/;
 // "update" would collide with update-probe container names (pis-<id>-update-*).
 export const RESERVED_SLOTS = ['main', 'update'];
-// Projects with agent slots but no network get this private one (main agent + its slots only).
+// Projects without a network get this private one (main agent + its slots only).
 export const SLOT_NETWORK_PREFIX = 'slots-';
 const RESERVED = [
   '/etc',
