@@ -31,6 +31,10 @@ test('Stop continues until the stop word, bounded, and failures or unknown text 
   const going = decide({ event: 'Stop', text: 'Implemented part 1.', count: 0 });
   assert.deepEqual(going, { count: 1, output: { decision: 'block', reason: CONTINUE_REASON } });
   assert.deepEqual(decide({ event: 'Stop', text: `ok\n${STOP_WORD}`, count: 5 }), { count: 0 });
+  // PIS-WAIT: idle while own subagents/background tasks run; no continuation, count kept.
+  assert.deepEqual(decide({ event: 'Stop', text: 'Started 3 subagents.\nPIS-WAIT', count: 4 }), { count: 4 });
+  assert.equal(decide({ event: 'Stop', text: 'I will say PIS-WAIT later.\nmore', count: 0 }).output.decision, 'block');
+  assert.match(CONTINUE_REASON, /PIS-WAIT/);
   assert.deepEqual(decide({ event: 'Stop', text: undefined, count: 2 }), { count: 0 });
   assert.deepEqual(decide({ event: 'Stop', text: 'API Error: 529 overloaded', count: 1 }), { count: 0 });
   assert.deepEqual(decide({ event: 'Stop', text: 'Claude AI usage limit reached|1700000000', count: 1 }), { count: 0 });

@@ -6,17 +6,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const STOP_WORD = 'PIS-DONE';
+export const WAIT_WORD = 'PIS-WAIT';
 export const DEFAULT_MAX = 20;
 const COUNTER_DIR = '/tmp/pis-keep-going';
 
-export const START_CONTEXT = `[pis keep-going] This session runs in keep-going mode: when you stop, pis asks you to continue. When the whole task is done and verified, or you cannot continue without the user's answer, end your reply with a final line containing exactly ${STOP_WORD} (and ask your question above it).`;
-export const CONTINUE_REASON = `[pis keep-going] Do not stop yet. If anything in the task remains (implementation, tests, verification, cleanup, committing), continue working on it now. When the whole task is done and verified, or you cannot continue without the user's answer, end your reply with a final line containing exactly ${STOP_WORD}.`;
+export const START_CONTEXT = `[pis keep-going] This session runs in keep-going mode: when you stop, pis asks you to continue. When the whole task is done and verified, or you cannot continue without the user's answer, end your reply with a final line containing exactly ${STOP_WORD} (and ask your question above it). If you are only waiting for background work you started that will notify you when it finishes (subagents, background tasks), end with a final line containing exactly ${WAIT_WORD} instead of sleeping.`;
+export const CONTINUE_REASON = `[pis keep-going] Do not stop yet. If anything in the task remains (implementation, tests, verification, cleanup, committing), continue working on it now. When the whole task is done and verified, or you cannot continue without the user's answer, end your reply with a final line containing exactly ${STOP_WORD}. If you are only waiting for background work you started that will notify you when it finishes (subagents, background tasks), end with a final line containing exactly ${WAIT_WORD} instead of sleeping.`;
 
 /** The last non-empty line of the reply is exactly the stop word (quotes elsewhere do not count). */
-export function saysDone(text) {
-  if (typeof text !== 'string') return false;
+function lastLine(text) {
+  if (typeof text !== 'string') return undefined;
   const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
-  return lines.at(-1)?.replace(/^[`*_]+|[`*_]+$/g, '') === STOP_WORD;
+  return lines.at(-1)?.replace(/^[`*_]+|[`*_]+$/g, '');
+}
+
+export function saysDone(text) {
+  return lastLine(text) === STOP_WORD;
+}
+
+/** Waiting for its own background work (subagents/tasks), which wakes it when done. */
+export function saysWaiting(text) {
+  return lastLine(text) === WAIT_WORD;
 }
 
 // API/usage-limit failures must stop; pushing on would only burn requests.
@@ -72,6 +82,8 @@ export function decide({ event, text, count = 0, max = DEFAULT_MAX }) {
   if (event === 'UserPromptSubmit') return { count: 0 };
   if (event !== 'Stop') return { count };
   if (text === undefined || saysDone(text) || FAILURE.test(text.trim())) return { count: 0 };
+  // Allowed to idle without a continuation; the count is kept, so waiting is not a way around it.
+  if (saysWaiting(text)) return { count };
   if (count >= max) return { count: 0, output: { systemMessage: `pis keep-going: stopped after ${max} continuations without ${STOP_WORD}.` } };
   return { count: count + 1, output: { decision: 'block', reason: CONTINUE_REASON } };
 }
