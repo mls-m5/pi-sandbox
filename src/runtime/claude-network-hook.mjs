@@ -26,6 +26,17 @@ function request(socketPath, data) {
   });
 }
 
+/**
+ * Hooks also fire for tool calls of Claude's subagents. Messages are for the main agent, and a
+ * subagent's activity says nothing about whether the main agent is idle, so those are ignored.
+ */
+export function isSubagentHook(input) {
+  return (
+    (typeof input?.agent_id === 'string' && input.agent_id !== '') ||
+    (typeof input?.transcript_path === 'string' && input.transcript_path.includes('/subagents/'))
+  );
+}
+
 /** Pure mapping used by tests: hook event + received text -> hook JSON (or undefined). */
 export function hookOutput(event, text) {
   if (event === 'Stop')
@@ -47,7 +58,9 @@ async function main() {
   }
   let event;
   try {
-    event = JSON.parse(input).hook_event_name;
+    const hook = JSON.parse(input);
+    if (isSubagentHook(hook)) return;
+    event = hook.hook_event_name;
   } catch {
     return;
   }

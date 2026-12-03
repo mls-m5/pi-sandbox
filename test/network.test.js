@@ -618,6 +618,11 @@ test('Claude hook delivers queued messages as untrusted context at each boundary
   assert.equal((await runHook('PostToolUse', {})).stdout, ''); // no socket configured
   assert.equal((await runHook('PostToolUse', { PIS_NET_SOCKET: '/nonexistent.sock' })).stdout, '');
   assert.equal(hookOutput('SessionStart', 'x'), undefined);
+  // Subagent tool calls neither take the main agent's messages nor report it busy.
+  sendMessage(store, projects.boss, { to: 'worker', text: 'for the main agent' }, Date.now() - 5000_000);
+  for (const input of [{ agent_id: 'a1' }, { transcript_path: '/pis/home/.claude/projects/x/abc/subagents/agent-a1.jsonl' }])
+    assert.equal((await runHook('PostToolUse', env, JSON.stringify({ hook_event_name: 'PostToolUse', ...input }))).stdout, '');
+  assert.match(JSON.parse((await runHook('PostToolUse', env)).stdout).hookSpecificOutput.additionalContext, /for the main agent/);
   const bad = await runHook('PostToolUse', env, 'not json');
   assert.equal(bad.status, 0); assert.equal(bad.stdout, '');
 });
