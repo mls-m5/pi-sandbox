@@ -136,6 +136,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'root',
       'agent',
       'claudeDisableAttribution',
+      'claudeModel',
       'hostGitIdentity',
       'keepGoing',
       'sharedTools',
@@ -172,6 +173,11 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
   }
   assert(config.version === 1, 'Unsupported configuration version (expected 1).');
   assert(['pi', 'claude'].includes(config.agent), 'agent must be pi or claude.');
+  if (config.claudeModel !== undefined)
+    assert(
+      typeof config.claudeModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,63}$/.test(config.claudeModel),
+      'claudeModel must be a Claude model alias or ID such as "opus", "sonnet" or "claude-opus-5-5" ("default" leaves the choice to Claude Code).',
+    );
   if (config.claudeDisableAttribution !== undefined)
     assert(
       typeof config.claudeDisableAttribution === 'boolean',
@@ -359,6 +365,7 @@ export function completeConfig(input) {
     version: 1,
     agent: 'pi',
     claudeDisableAttribution: true,
+    claudeModel: 'opus',
     hostGitIdentity: true,
     image: {},
     mounts: [],

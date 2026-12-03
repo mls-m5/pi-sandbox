@@ -699,6 +699,7 @@ async function launchOnce(store, config, options) {
               : isClaude
                 ? claudeCommand(agentArgs, {
                     fresh: options.fresh,
+                    model: config.claudeModel,
                     hasSession: claudeHasSession(
                       store,
                       config.id,

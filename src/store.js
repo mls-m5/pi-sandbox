@@ -130,6 +130,7 @@ export class Store {
         for (const key of [
           'agent',
           'claudeDisableAttribution',
+          'claudeModel',
           'hostGitIdentity',
           'keepGoing',
           'sharedTools',

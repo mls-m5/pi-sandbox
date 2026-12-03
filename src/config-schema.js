@@ -39,6 +39,12 @@ export const PROJECT_SCHEMA = {
       description:
         'Optional message network. Projects with the same name can exchange short messages. A running terminal Pi reacts automatically unless networkPush is false; this can use model tokens. Omit network for no messaging. Example: "team-a".',
     },
+    claudeModel: {
+      type: 'string',
+      default: 'opus',
+      description:
+        'Claude only: model passed as --model at every start, e.g. "opus", "sonnet", "opus[1m]" or a full model ID. "default" leaves the choice to Claude Code. A --model after -- wins for one launch; /model inside Claude lasts until the next start.',
+    },
     claudeDisableAttribution: {
       type: 'boolean',
       default: true,

@@ -86,9 +86,10 @@ pis --claude --fresh        # force a new session
 pis --claude --wait         # on a usage limit: stop, wait for the reset (+5 min), continue the session (= --wait-claude)
 pis --claude --keep-going   # when Claude stops, ask it to continue until it ends with PIS-DONE
 pis --claude -- --resume    # Claude's own session selector
+pis --claude -- --model sonnet # another model for one launch
 ```
 
-`--keep-going` (or `"keepGoing": true` in `pis --edit`) is described in [docs/claude-code.md](docs/claude-code.md#keep-going-until-done---keep-going). An interactive `pis --claude` without a saved login offers to log in first. Set `"agent": "claude"` via `pis --edit` for a persistent choice; Pi remains the default otherwise.
+Claude starts with **Opus** by default: pis passes `--model` from the project setting `claudeModel` (default `"opus"`; `"default"` leaves the choice to Claude Code). `/model` inside Claude lasts until the next start. `--keep-going` (or `"keepGoing": true` in `pis --edit`) is described in [docs/claude-code.md](docs/claude-code.md#keep-going-until-done---keep-going). An interactive `pis --claude` without a saved login offers to log in first. Set `"agent": "claude"` via `pis --edit` for a persistent choice; Pi remains the default otherwise.
 
 The subscription token stays on the host and is shared by all Claude projects. Containers get only Claude Code's fixed placeholder and a private Unix socket to a Claude-only host proxy that adds the token to Messages API calls. API keys (per-token billing) are refused. Processes in the container can use the socket while it runs but cannot read the token. Pi's proxy settings are ignored, not changed. In an interactive terminal Claude gets the image-owned MCP tools `request_apt_packages` (verified on a real host) and `request_host_git` (same host approval and restart flow as Pi; each verified once on a real host).
 

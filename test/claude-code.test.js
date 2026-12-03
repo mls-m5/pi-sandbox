@@ -83,6 +83,13 @@ test('Claude agent selection, --claude shorthand, image and placeholder-only lau
   assert.deepEqual(claudeCommand(['hello'], session), ['claude', '--continue', 'hello']);
   assert.deepEqual(claudeCommand([], { hasSession: false }), ['claude']);
   assert.deepEqual(claudeCommand([], { ...session, fresh: true }), ['claude']);
+  // claudeModel: passed at every start unless the user picked a model or ran a management command.
+  assert.deepEqual(claudeCommand([], { ...session, model: 'opus' }), ['claude', '--model', 'opus', '--continue']);
+  assert.deepEqual(claudeCommand(['--model', 'sonnet'], { model: 'opus' }), ['claude', '--model', 'sonnet']);
+  assert.deepEqual(claudeCommand(['--model=haiku'], { model: 'opus' }), ['claude', '--model=haiku']);
+  assert.deepEqual(claudeCommand(['doctor'], { model: 'opus' }), ['claude', 'doctor']);
+  assert.deepEqual(claudeCommand(['--version'], { model: 'opus' }), ['claude', '--version']);
+  assert.deepEqual(claudeCommand([], { model: 'default' }), ['claude']);
   for (const explicit of [['--continue'], ['-c'], ['--resume'], ['-r', 'abc'], ['--resume=abc'], ['--session-id', 'x'], ['-p', 'hi'], ['--print'], ['--version'], ['--help'], ['auth', 'status'], ['mcp', 'list']])
     assert.deepEqual(claudeCommand(explicit, session), ['claude', ...explicit], explicit.join(' '));
   assert.equal(claudeNeedsLogin(['--version']), false);

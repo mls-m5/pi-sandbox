@@ -436,9 +436,21 @@ export function claudeHasSession(store, id, cwd, slot) {
  * print/management commands, --fresh and a project without a saved session start
  * Claude exactly as given.
  */
-export function claudeCommand(args = [], { fresh = false, hasSession = false } = {}) {
+export function claudeCommand(args = [], { fresh = false, hasSession = false, model } = {}) {
+  const management = ['auth', 'doctor', 'mcp', 'install', 'update'].includes(args[0]);
+  // The project's default model (claudeModel) unless the user chose one for this launch.
+  const modelArgs =
+    model &&
+    model !== 'default' &&
+    !management &&
+    !args.some(
+      (arg) =>
+        ['--model', '--version', '-v', '--help', '-h'].includes(arg) || arg.startsWith('--model='),
+    )
+      ? ['--model', model]
+      : [];
   const explicit =
-    ['auth', 'doctor', 'mcp', 'install', 'update'].includes(args[0]) ||
+    management ||
     args.some(
       (arg) =>
         CLAUDE_SESSION_OR_NONINTERACTIVE.has(arg) ||
@@ -446,7 +458,12 @@ export function claudeCommand(args = [], { fresh = false, hasSession = false } =
         arg.startsWith('--session-id=') ||
         arg.startsWith('--print='),
     );
-  return ['claude', ...(hasSession && !fresh && !explicit ? ['--continue'] : []), ...args];
+  return [
+    'claude',
+    ...modelArgs,
+    ...(hasSession && !fresh && !explicit ? ['--continue'] : []),
+    ...args,
+  ];
 }
 
 function apiError(res, status, type, message, headers = {}) {
