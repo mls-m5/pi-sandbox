@@ -87,7 +87,7 @@ Host approval for apt (now environment-scoped), exact-commit Git push, separate 
 
 1. **Done:** environment storage/validation, `--env-new/--env-edit/--env-list/--env-use`, launch with the environment image (Pi+Claude), followers without the apt tool. Tests with fake Podman.
 2. Owner approval scoped to the environment, history file, approval text with affected projects, follower notices, package claims and the needed/unneeded/list tools with host-approved removal of unclaimed packages.
-3. Shared tool folders with owner rw/follower ro and `env.sh` sourcing.
+3. **Done:** shared tool folders with owner rw/follower ro and `env.sh` sourcing ([shared-tools.md](shared-tools.md)); fixed path `/pis/tools`, also per project for projects without an environment.
 4. `restart_sandbox` for Pi and Claude.
 5. Labelled builds and the stricter environment-aware prune with dangling pis-layer removal.
 6. Host verification: real build, two projects on one image, physical disk measurement before/after, emscripten in a shared folder.

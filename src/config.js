@@ -138,6 +138,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'claudeDisableAttribution',
       'hostGitIdentity',
       'keepGoing',
+      'sharedTools',
       'slots',
       'environment',
       'network',
@@ -183,6 +184,8 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
     );
   if (config.hostGitIdentity !== undefined)
     assert(typeof config.hostGitIdentity === 'boolean', 'hostGitIdentity must be true or false.');
+  if (config.sharedTools !== undefined)
+    assert(typeof config.sharedTools === 'boolean', 'sharedTools must be true or false.');
   if (config.keepGoing !== undefined)
     assert(typeof config.keepGoing === 'boolean', 'keepGoing must be true or false.');
   if (config.networkPush !== undefined)

@@ -75,6 +75,12 @@ export const PROJECT_SCHEMA = {
         },
       },
     },
+    sharedTools: {
+      type: 'boolean',
+      default: true,
+      description:
+        'Mount a shared toolchain folder at /pis/tools (for large downloads such as emsdk). Writable for the main agent (in a shared environment: its owners), read-only for slots and followers. Each tool may ship /pis/tools/NAME/env.sh, which every bash sources. Set false to disable. See docs/shared-tools.md.',
+    },
     keepGoing: {
       type: 'boolean',
       default: false,

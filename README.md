@@ -207,6 +207,10 @@ Only literal host-loopback HTTP `/v1` is allowed (`127.0.0.1` or `[::1]`, option
 
 `pis --slot NAME` starts another agent in the same project folder with its own sessions and history, an optional role and optional write folders (the rest of the project is then read-only except `.git`). Slots talk only to the main agent, which is the one that merges their work. See [docs/slots.md](docs/slots.md).
 
+## Shared toolchains (`/pis/tools`)
+
+Every agent has `/pis/tools` for large downloads such as emsdk: the main agent (in a shared environment: its owners) writes it, slots and followers only read it, and each tool's `env.sh` is active in every bash. See [docs/shared-tools.md](docs/shared-tools.md).
+
 ## Agent messaging
 
 Setting a project's `network` lets it exchange messages with other projects on that network. A running terminal Pi checks its inbox automatically and an incoming message can start a model turn and use tokens. Interactive Claude gets messages through hooks, and an idle Claude with queued messages is stopped and restarted with `--continue` after about a minute (this discards any text you were typing). Set `"networkPush": false` to disable live delivery or `"networkWake": false` to disable only the restart, without leaving the network. No container that is not running is ever started. See [agent messaging](docs/network.md).
@@ -435,6 +439,7 @@ Real-container coverage includes package/custom instruction builds, absolute wor
 - [Agent message network between projects (experimental)](docs/network.md)
 - [Host Git identity defaults](docs/git-identity.md)
 - [Agent slots: several agents in one folder](docs/slots.md)
+- [Shared toolchain folder /pis/tools](docs/shared-tools.md)
 - [Known issues and resolved CNI warning](docs/known-issues.md)
 - [GNOME Codex quota indicator](gnome-codex-usage/README.md)
 - [API proxy: API-key profiles, local Ollama, OAuth, and security](docs/proxy.md)

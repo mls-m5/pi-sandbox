@@ -240,6 +240,7 @@ export function launchArgs(
     network,
     slot,
     write,
+    tools,
     selinux = false,
     tty = Boolean(process.stdin.isTTY && process.stdout.isTTY && interactiveOutput(command)),
     stdinIsTTY = Boolean(process.stdin.isTTY),
@@ -307,6 +308,8 @@ export function launchArgs(
     '--volume',
     `${state}:${CONTAINER_HOME}:rw${privateLabel}`,
   ];
+  if (tools)
+    args.push('--volume', `${tools.dir}:${TOOLS_DIR}:${tools.writable ? 'rw' : 'ro'}${sharedLabel}`);
   for (const mount of config.mounts)
     args.push(
       '--volume',
@@ -454,6 +457,31 @@ export function projectMounts(root, write, label = '') {
     mounts.push('--volume', `${target}:${target}:rw${label}`);
   }
   return mounts;
+}
+
+export const TOOLS_DIR = '/pis/tools';
+
+/**
+ * The shared toolchain folder: per environment (owners write) or per project (main agent
+ * writes); slots and followers read. Undefined when disabled.
+ */
+export function sharedTools(store, config, { environment, role, slot } = {}) {
+  if (config.sharedTools === false) return undefined;
+  const dir = environment
+    ? path.join(environmentDir(store, environment.name), 'tools')
+    : path.join(store.projectDir(config.id), 'tools');
+  return { dir, writable: !slot && (!environment || role === 'owner') };
+}
+
+/** System-prompt note about /pis/tools for the agent's access level. */
+export function toolsInstructions(tools, { environment, main } = {}) {
+  if (!tools) return undefined;
+  const scope = environment
+    ? `all projects in shared environment ${environment.name}`
+    : `this project's main agent and its agent slots`;
+  if (!tools.writable)
+    return `[pis] ${TOOLS_DIR} holds shared toolchains (for example emsdk) installed by ${environment ? 'an owner of the environment' : `the main agent (${main})`}; it is read-only for you and active in every bash through each tool's env.sh. Do not download such toolchains yourself: ask ${environment ? 'an owner' : 'the main agent'} by message to install what you need. If Emscripten fails writing its cache there, run export EM_CACHE=$HOME/.cache/emscripten and retry.`;
+  return `[pis] ${TOOLS_DIR} is a shared toolchain folder for ${scope}; you may write it, the others only read it. Install large toolchains there (one folder per tool, e.g. ${TOOLS_DIR}/emsdk) instead of in your home or the project, and add ${TOOLS_DIR}/NAME/env.sh that exports what the tool needs and APPENDS to PATH (every bash sources it). For emsdk: install and activate it in ${TOOLS_DIR}/emsdk, then run embuilder build MINIMAL (or ALL) so read-only agents get a complete cache, and write env.sh with export EMSDK=${TOOLS_DIR}/emsdk EM_CONFIG=${TOOLS_DIR}/emsdk/.emscripten and PATH="$PATH:${TOOLS_DIR}/emsdk:${TOOLS_DIR}/emsdk/upstream/emscripten". Others may be using a tool while you change it: add new versions beside old ones rather than deleting in place.`;
 }
 
 /** Text appended to the system prompt of a slot agent, or of a main agent that has slots. */
@@ -698,9 +726,17 @@ async function launchOnce(store, config, options) {
               );
           }
         } else privateDir(path.join(store.agentDir(config.id, slot), 'state'));
-        // Slot role and merge rules (or, for a main agent with slots, who its slots are).
+        const tools = sharedTools(store, config, { environment, role: resolved.role, slot });
+        if (tools) privateDir(tools.dir);
+        // Slot role and merge rules (or, for a main agent with slots, who its slots are), and
+        // the shared toolchain folder.
         const instructions = runsAgentTask(options, isClaude)
-          ? slotInstructions(config, slot)
+          ? [
+              slotInstructions(config, slot),
+              toolsInstructions(tools, { environment, main: config.name || config.id }),
+            ]
+              .filter(Boolean)
+              .join('\n\n') || undefined
           : undefined;
         if (instructions) command.splice(1, 0, '--append-system-prompt', instructions);
         // Claude can only propose host actions through the image-owned MCP server; the
@@ -800,6 +836,7 @@ async function launchOnce(store, config, options) {
             network: options.network,
             slot,
             write: slotConfig?.write,
+            tools,
             selinux: info.host.security.selinuxEnabled,
           };
           // Validate the invocation before consuming any messages.

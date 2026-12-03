@@ -132,6 +132,7 @@ export class Store {
           'claudeDisableAttribution',
           'hostGitIdentity',
           'keepGoing',
+          'sharedTools',
           'environment',
           'network',
           'networkPush',

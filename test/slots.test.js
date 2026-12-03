@@ -160,6 +160,7 @@ test('CLI: a slot is created on first use and runs with its own home, lock and i
     assert.match(prompt, /agent slot "tester" of project app/);
     assert.ok(args.some((arg) => arg === 'PIS_NET_SOCKET=/pis/net/net.sock'), 'messaging to the main agent');
     assert.ok(!fs.existsSync(path.join(store.projectDir(id), 'slots', 'tester', 'agent.lock')), 'slot lock released');
+    assert.ok(args.includes(`${path.join(store.projectDir(id), 'tools')}:/pis/tools:ro`), 'slots read the shared tools');
 
     const current = store.load(id);
     await store.save({ ...current, slots: { tester: { role: 'Tests only', write: ['test'] } } }, current);
@@ -174,6 +175,7 @@ test('CLI: a slot is created on first use and runs with its own home, lock and i
   const main = JSON.parse(invoke([]).stdout);
   assert.match(main[main.indexOf('--append-system-prompt') + 1], /app\/tester \(Tests only\)/);
   assert.ok(main.includes(path.join(store.projectDir(id), 'state') + ':/pis/home:rw'));
+  assert.ok(main.includes(`${path.join(store.projectDir(id), 'tools')}:/pis/tools:rw`), 'the main agent writes them');
 });
 
 test('unlock checks only the slot\'s own containers before removing a dead slot lock', async (t) => {

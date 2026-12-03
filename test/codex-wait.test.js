@@ -167,7 +167,9 @@ test('launch waits under project lock before any Podman process, then sends exac
   const calls = fs.readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   const runs = calls.filter(args => args[0] === 'run');
   assert.equal(runs.length, 1);
-  assert.deepEqual(runs[0].slice(-5), ['pi', '--tui-mode', 'regular', '--continue', CODEX_RESUME_NOTICE]);
+  // The shared-tools note is appended to the system prompt; the rest is unchanged.
+  const withoutPrompt = runs[0].filter((arg, i, all) => arg !== '--append-system-prompt' && all[i - 1] !== '--append-system-prompt');
+  assert.deepEqual(withoutPrompt.slice(-5), ['pi', '--tui-mode', 'regular', '--continue', CODEX_RESUME_NOTICE]);
   assert.equal(runs[0].filter(arg => arg === CODEX_RESUME_NOTICE).length, 1);
   assert.equal(fs.existsSync(path.join(store.projectDir(config.id), 'project.lock')), false);
   fs.rmSync(trace);
