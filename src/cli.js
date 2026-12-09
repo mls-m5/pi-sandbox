@@ -62,6 +62,7 @@ import {
   imagePlan,
   inspectPodman,
   launch,
+  claudeApiArgs,
   piCommand,
 } from './container.js';
 import { assert, directory, readJson, run, splitCommand, within, writeJson } from './util.js';
@@ -110,8 +111,9 @@ Usage:
   pis --codex-auto-switch off|on|NAME,NAME # opt-in quota-confirmed switching
   pis --login-mistral               # global Mistral API-key profile
   pis --logout-mistral
-  pis --login openai|berget|mistral|custom|ollama|claude
-  pis --logout openai|berget|mistral|custom|ollama|claude
+  pis --claude-api                   # Pi on the Anthropic API (Console key, e.g. Max API credits)
+  pis --login openai|berget|mistral|anthropic|custom|ollama|claude
+  pis --logout openai|berget|mistral|anthropic|custom|ollama|claude
   pis --login-status
 
 By default runs pi --tui-mode regular --continue; --fresh starts without continuation (but keeps regular TUI mode). Explicit Pi TUI/session options override defaults.
@@ -201,6 +203,10 @@ API providers: run --login openai|berget|mistral|custom|ollama, then set
 credentials.proxy.provider to that provider. Host login profiles are selected
 automatically; no keyEnv/environment-key source is supported.
 Mistral also accepts --login-mistral. Custom endpoints use --login custom.
+--claude-api: Pi on the Anthropic API for this launch (no --edit needed), with the Console
+API key from pis --login anthropic (e.g. the monthly API credits of a Claude Max plan) and
+model anthropic/claude-opus-5-5 unless you pass --model after --. Never the Claude
+subscription token: that one is only for Claude Code (pis --claude).
 Only an explicit trusted host profile can select a custom destination.
 --login ollama stores a keyless loopback HTTP /v1 profile on the agent host;
 enter installed tool-capable model IDs and actual configured context limits.
@@ -303,6 +309,9 @@ export function parse(argv) {
     } else if (key === '--wait-codex' && equals === -1) {
       assert(!options.waitCodex, 'Repeated option: --wait-codex');
       options.waitCodex = true;
+    } else if (key === '--claude-api' && equals === -1) {
+      assert(!options.claudeApi, 'Repeated option: --claude-api');
+      options.claudeApi = true;
     } else if (key === '--claude' && equals === -1) {
       assert(options.agent === undefined, 'Repeated option: --claude/--agent');
       options.agent = 'claude';
@@ -410,6 +419,10 @@ export function parse(argv) {
   assert(
     !options.waitClaude || (!action && !mode && options.agent !== 'pi'),
     '--wait-claude is only valid for a normal Claude launch.',
+  );
+  assert(
+    !options.claudeApi || (!action && options.agent === undefined),
+    '--claude-api starts Pi on the Anthropic API (pis --login anthropic); it is a launch option and cannot be combined with --claude/--agent.',
   );
   assert(!options.name || action === 'new', '--name is only valid with --new.');
   assert(
@@ -567,7 +580,9 @@ export async function main(argv = process.argv.slice(2)) {
     const provider = options.action === 'login-mistral' ? 'mistral' : options.target;
     await promptApiProfile(store, provider);
     console.log(
-      `Saved host ${provider} ${provider === 'ollama' ? 'local model' : 'API-key'} profile. Set credentials.proxy.provider to ${provider} in pis --edit; its login profile is selected automatically. Remove any obsolete keyEnv field.`,
+      provider === 'anthropic'
+        ? 'Saved host Anthropic API-key profile. Start Pi on it with pis --claude-api.'
+        : `Saved host ${provider} ${provider === 'ollama' ? 'local model' : 'API-key'} profile. Set credentials.proxy.provider to ${provider} in pis --edit; its login profile is selected automatically. Remove any obsolete keyEnv field.`,
     );
     return 0;
   }
@@ -861,6 +876,19 @@ export async function main(argv = process.argv.slice(2)) {
   const projectConfig = config;
   const resolved = resolveEnvironment(store, config);
   config = resolved.config;
+  if (options.claudeApi) {
+    // Pi on the Anthropic API with the host's Console API key, for this launch only. Never the
+    // Claude subscription proxy: that one serves Claude Code alone.
+    config = {
+      ...config,
+      agent: 'pi',
+      credentials: {
+        ...config.credentials,
+        proxy: { provider: 'anthropic', models: [], maxRequests: 1000, maxConcurrent: 4 },
+      },
+    };
+    if (options.mode === 'pi') options.args = claudeApiArgs(options.args);
+  }
   if (options.action === 'extensions-list') {
     console.log(
       config.extensions.length

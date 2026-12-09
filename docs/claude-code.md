@@ -47,6 +47,7 @@ Before each Claude container launch (including `--bash`/`--exec`, but not build-
 
 - A process in the sandbox **cannot read or exfiltrate the subscription token**.
 - While a Claude container runs, any process in it **can use the socket** to make model calls on your subscription (within the per-launch limits), just as Pi sandbox processes can use the Pi proxy. Treat the agent's quota use accordingly.
+- To use Claude models **in Pi**, use an Anthropic Console API key (`pis --login anthropic`, `pis --claude-api`; e.g. the monthly API credits of a Max plan). That is a separate API-key proxy; this subscription proxy is never involved.
 - The proxy is Claude-only: it is started only for `agent: claude`, and launch arguments refuse to give it to Pi. Pi's `credentials.proxy` settings are kept unchanged for switching back and are never started in Claude mode. Anthropic's terms do not allow subscription OAuth to be used by other clients; this mode only routes the official Claude Code client's own calls.
 - Claude Code still has normal container networking for git, package managers and web tools. Only model authentication goes through the host.
 

@@ -255,13 +255,15 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'credentials.proxy',
     );
     assert(
-      ['openai', 'openai-codex', 'berget', 'mistral', 'custom', 'ollama'].includes(proxy.provider),
-      'Proxy provider must be openai, berget, mistral, custom, ollama or openai-codex.',
+      ['openai', 'openai-codex', 'berget', 'mistral', 'anthropic', 'custom', 'ollama'].includes(
+        proxy.provider,
+      ),
+      'Proxy provider must be openai, berget, mistral, anthropic, custom, ollama or openai-codex.',
     );
     assert(
       proxy.profile === undefined ||
         (proxy.provider !== 'openai-codex' && proxy.profile === proxy.provider),
-      'Profile must match the host provider (openai, berget, mistral, custom or ollama).',
+      'Profile must match the host provider (openai, berget, mistral, anthropic, custom or ollama).',
     );
 
     assert(

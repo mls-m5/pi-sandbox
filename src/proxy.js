@@ -14,6 +14,7 @@ export const OPENAI_UPSTREAM = 'https://api.openai.com';
 export const CODEX_UPSTREAM = 'https://chatgpt.com';
 export const BERGET_UPSTREAM = 'https://api.berget.ai';
 export const MISTRAL_UPSTREAM = 'https://api.mistral.ai';
+export const ANTHROPIC_UPSTREAM = 'https://api.anthropic.com';
 export const DEFAULT_PROXY = {
   provider: 'openai-codex',
   models: [],
@@ -22,6 +23,14 @@ export const DEFAULT_PROXY = {
 };
 const API_ROUTES = new Set(['POST /v1/responses', 'POST /v1/chat/completions', 'GET /v1/models']);
 const BERGET_ROUTES = new Set(['POST /v1/chat/completions']);
+// Anthropic Messages API (API-key billing, e.g. the monthly credits of a Max plan). The query
+// form is what the Anthropic SDK sends for beta features.
+const ANTHROPIC_ROUTES = new Set(
+  ['/v1/messages', '/v1/messages/count_tokens'].flatMap((route) => [
+    `POST ${route}`,
+    `POST ${route}?beta=true`,
+  ]),
+);
 const CODEX_ROUTES = new Set(['POST /backend-api/codex/responses', 'GET /backend-api/wham/usage']);
 
 function credentialFor(provider, apiKey) {
@@ -30,6 +39,12 @@ function credentialFor(provider, apiKey) {
     return {};
   }
   if (provider === 'openai-codex') return { apiKey, ...codexClaims(apiKey) };
+  // Only Console API keys: a subscription OAuth token (sk-ant-oat) is for Claude Code alone.
+  if (provider === 'anthropic')
+    assert(
+      typeof apiKey === 'string' && apiKey.startsWith('sk-ant-api'),
+      'The anthropic provider accepts only Anthropic Console API keys (sk-ant-api...).',
+    );
   assert(
     typeof apiKey === 'string' &&
       apiKey.length >= 8 &&
@@ -84,6 +99,19 @@ export class SecretRedactor extends Transform {
     this.push(this.pending);
     callback();
   }
+}
+
+/** Only the API version and beta feature names pass through, in their documented shapes. */
+export function anthropicHeaders(headers) {
+  const version = headers['anthropic-version'];
+  const beta = headers['anthropic-beta'];
+  return {
+    'anthropic-version':
+      typeof version === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(version) ? version : '2023-06-01',
+    ...(typeof beta === 'string' && beta.length <= 1024 && /^[A-Za-z0-9._-]+(?:,\s*[A-Za-z0-9._-]+)*$/.test(beta)
+      ? { 'anthropic-beta': beta }
+      : {}),
+  };
 }
 
 function reply(res, status, message) {
@@ -145,7 +173,9 @@ export async function startOpenAIProxy({
   timeoutMs = 300_000,
 }) {
   assert(
-    ['openai', 'openai-codex', 'berget', 'mistral', 'custom', 'ollama'].includes(provider),
+    ['openai', 'openai-codex', 'berget', 'mistral', 'custom', 'ollama', 'anthropic'].includes(
+      provider,
+    ),
     'Unsupported proxy provider.',
   );
   const localOllama = provider === 'ollama';
@@ -175,7 +205,9 @@ export async function startOpenAIProxy({
   const routes =
     provider === 'openai-codex'
       ? CODEX_ROUTES
-      : ['berget', 'mistral', 'custom', 'ollama'].includes(provider)
+      : provider === 'anthropic'
+        ? ANTHROPIC_ROUTES
+        : ['berget', 'mistral', 'custom', 'ollama'].includes(provider)
         ? BERGET_ROUTES
         : API_ROUTES;
   const fixedBase =
@@ -185,7 +217,9 @@ export async function startOpenAIProxy({
         ? `${BERGET_UPSTREAM}/v1`
         : provider === 'mistral'
           ? `${MISTRAL_UPSTREAM}/v1`
-          : `${OPENAI_UPSTREAM}/v1`;
+          : provider === 'anthropic'
+            ? `${ANTHROPIC_UPSTREAM}/v1`
+            : `${OPENAI_UPSTREAM}/v1`;
   const targetBase = upstreamBaseUrl || fixedBase;
   const origin = new URL(upstream || targetBase);
   const testUpstream = Boolean(upstream);
@@ -228,7 +262,12 @@ export async function startOpenAIProxy({
     used = 0;
 
   async function handle(req, res) {
-    const supplied = Buffer.from(req.headers.authorization || '');
+    // The Anthropic SDK sends an API key as x-api-key rather than a bearer header.
+    const supplied = Buffer.from(
+      provider === 'anthropic' && typeof req.headers['x-api-key'] === 'string'
+        ? `Bearer ${req.headers['x-api-key']}`
+        : req.headers.authorization || '',
+    );
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected))
       return reply(res, 401, 'Invalid proxy capability.');
     // Exact raw path matching rejects queries, absolute URLs, traversal, and alternate destinations.
@@ -347,7 +386,11 @@ export async function startOpenAIProxy({
           ...upstreamLookup,
           ...(localAgent ? { agent: localAgent } : {}),
           headers: {
-            ...(!localOllama ? { authorization: `Bearer ${credential.apiKey}` } : {}),
+            ...(provider === 'anthropic'
+              ? { 'x-api-key': credential.apiKey, ...anthropicHeaders(req.headers) }
+              : !localOllama
+                ? { authorization: `Bearer ${credential.apiKey}` }
+                : {}),
             ...(provider === 'openai-codex'
               ? {
                   'chatgpt-account-id': credential.accountId,

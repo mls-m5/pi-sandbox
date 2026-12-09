@@ -1,6 +1,6 @@
 # Host-side model API proxy
 
-New projects default to the Codex subscription proxy. Existing projects keep their previous credential mode until explicitly edited. OpenAI API keys (`openai`), Berget (`berget`), Mistral API keys (`mistral`), host-managed OpenAI-compatible custom endpoints (`custom`), keyless local Ollama (`ollama`), and ChatGPT/Codex subscription OAuth (`openai-codex`) are supported. This is not a general-purpose HTTP proxy.
+New projects default to the Codex subscription proxy. Existing projects keep their previous credential mode until explicitly edited. OpenAI API keys (`openai`), Berget (`berget`), Mistral API keys (`mistral`), Anthropic Console API keys (`anthropic`, started with `pis --claude-api`; see the README), host-managed OpenAI-compatible custom endpoints (`custom`), keyless local Ollama (`ollama`), and ChatGPT/Codex subscription OAuth (`openai-codex`) are supported. This is not a general-purpose HTTP proxy.
 
 This page describes API-key/local Ollama setup and shared policies. For host Codex sign-in/import/refresh and synthetic JWTs, see [Codex subscription setup](codex.md).
 
@@ -192,6 +192,7 @@ Allowed upstream requests:
 | `berget` | POST | `/v1/chat/completions` |
 | `custom` | POST | `/v1/chat/completions` |
 | `mistral` | POST | `/v1/chat/completions` |
+| `anthropic` | POST | `/v1/messages`, `/v1/messages/count_tokens` (each also with `?beta=true`); the container's capability arrives as `x-api-key`, upstream gets the host key as `x-api-key`; only `anthropic-version`/`anthropic-beta` pass through |
 | `ollama` | POST | `/v1/chat/completions` |
 | `openai-codex` | POST | `/backend-api/codex/responses` |
 | `openai-codex` | GET | `/backend-api/wham/usage` |

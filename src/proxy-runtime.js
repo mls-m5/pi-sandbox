@@ -80,7 +80,7 @@ export async function prepareProxy(
   );
   const baseUrl = isCodex
     ? CODEX_PROXY_BASE_URL
-    : settings.provider === 'mistral'
+    : ['mistral', 'anthropic'].includes(settings.provider)
       ? 'http://127.0.0.1:43127'
       : PROXY_BASE_URL;
   const router = isCodex

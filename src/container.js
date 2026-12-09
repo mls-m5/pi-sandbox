@@ -81,6 +81,18 @@ const SESSION_OPTIONS = new Set([
   '--no-session',
 ]);
 
+/** Pi model used by pis --claude-api unless the arguments choose one. */
+export const CLAUDE_API_MODEL = 'anthropic/claude-opus-5-5';
+
+/** Trailing Pi arguments for pis --claude-api: Opus via the anthropic provider by default. */
+export function claudeApiArgs(args = []) {
+  const beforeSeparator = args.slice(0, args.indexOf('--') === -1 ? args.length : args.indexOf('--'));
+  const choosesModel = beforeSeparator.some(
+    (arg) => ['--model', '--models', '--provider'].includes(arg.split('=')[0]),
+  );
+  return COMMANDS.has(args[0]) || choosesModel ? args : ['--model', CLAUDE_API_MODEL, ...args];
+}
+
 export function piCommand(args = [], fresh = false) {
   const beforeSeparator = args.slice(
     0,
@@ -389,6 +401,8 @@ export function launchArgs(
       `BERGET_BASE_URL=${proxy.provider === 'berget' ? proxy.baseUrl : ''}`,
       '--env',
       `MISTRAL_API_KEY=${proxy.provider === 'mistral' ? proxy.token : ''}`,
+      '--env',
+      `ANTHROPIC_API_KEY=${proxy.provider === 'anthropic' ? proxy.token : ''}`,
       '--volume',
       `${proxy.directory}:/pis/proxy:ro${sharedLabel}`,
       '--volume',

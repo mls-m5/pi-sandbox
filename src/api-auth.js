@@ -9,6 +9,7 @@ export const API_PRESETS = Object.freeze({
   openai: { url: 'https://api.openai.com/v1' },
   berget: { url: 'https://api.berget.ai/v1' },
   mistral: { url: 'https://api.mistral.ai/v1' },
+  anthropic: { url: 'https://api.anthropic.com/v1' },
   custom: {},
   ollama: { url: 'http://127.0.0.1:11434/v1' },
 });
@@ -170,7 +171,7 @@ function validateModels(models) {
 function profilePath(store, name) {
   assert(
     Object.hasOwn(API_PRESETS, name),
-    'Unknown API-key profile. Choose openai, berget, mistral, custom, or ollama.',
+    'Unknown API-key profile. Choose openai, berget, mistral, anthropic, custom, or ollama.',
   );
   const dir = path.join(store.root, 'auth');
   fs.mkdirSync(dir, { mode: 0o700, recursive: true });
@@ -260,6 +261,11 @@ export async function saveApiProfile(store, name, url, key, models) {
           key.length <= 4096 &&
           /^[\x21-\x7e]+$/.test(key),
     name === 'ollama' ? 'Local Ollama profiles do not accept API keys.' : 'Invalid API key.',
+  );
+  // A Claude subscription token belongs to pis --login claude (Claude Code only), never to Pi.
+  assert(
+    name !== 'anthropic' || key.startsWith('sk-ant-api'),
+    'pis --login anthropic needs an Anthropic Console API key (sk-ant-api...). A subscription token (sk-ant-oat...) is only for pis --login claude.',
   );
   const profile = {
     version: 1,
