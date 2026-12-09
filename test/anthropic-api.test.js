@@ -99,3 +99,36 @@ test('Anthropic Console key: login refuses subscription tokens; proxy swaps x-ap
   assert.equal((await request('/v1/messages/batches')).status, 403);
   assert.equal(forwarded, 3);
 });
+
+test('CLI: pis --claude-api launches Pi with the anthropic proxy even when the project uses Codex', async t => {
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const cli = fileURLToPath(new URL('../bin/pis.js', import.meta.url));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pis-claude-api-cli-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const root = path.join(home, 'project'); fs.mkdirSync(root);
+  const store = new Store(path.join(home, 'store'));
+  const registered = await store.register(root, 'app');
+  assert.equal(store.load(registered.id).credentials.proxy.provider, 'openai-codex');
+  const key = 'sk-ant-usr01-cli-secret-only-on-host';
+  await saveApiProfile(store, 'anthropic', API_PRESETS.anthropic.url, key);
+  const bin = path.join(home, 'bin'); fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'podman'), `#!${process.execPath}
+    const args = process.argv.slice(2);
+    if (args[0] === 'info') console.log(JSON.stringify({host:{security:{rootless:true,selinuxEnabled:false},serviceIsRemote:false}}));
+    else if (args[0] === 'image' && args[1] === 'exists') process.exitCode = 0;
+    else if (args[0] === 'run') console.log(JSON.stringify(args));
+    else if (args[0] === 'container') process.exitCode = 1;
+  `, { mode: 0o700 });
+  const result = spawnSync(process.execPath, [cli, '--claude-api'], {
+    cwd: root, encoding: 'utf8', timeout: 15000,
+    env: { ...process.env, PIS_HOME: store.root, PIS_AUTO_PRUNE: '0', PIS_AUTO_UPDATE: '0', PATH: `${bin}:${process.env.PATH}` },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const args = JSON.parse(result.stdout.trim().split('\n').at(-1));
+  assert.ok(args.includes('PIS_PROXY_PROVIDER=anthropic'), 'anthropic proxy, not the project Codex proxy');
+  assert.ok(args.some(arg => /^ANTHROPIC_API_KEY=sk-pis-/.test(arg)));
+  assert.ok(!args.join(' ').includes(key));
+  assert.deepEqual(args.slice(args.lastIndexOf('pi')).slice(-2), ['--model', CLAUDE_API_MODEL]);
+  assert.equal(store.load(registered.id).credentials.proxy.provider, 'openai-codex', 'project configuration unchanged');
+});

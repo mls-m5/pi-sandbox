@@ -63,6 +63,7 @@ import {
   inspectPodman,
   launch,
   claudeApiArgs,
+  claudeApiConfig,
   piCommand,
 } from './container.js';
 import { assert, directory, readJson, run, splitCommand, within, writeJson } from './util.js';
@@ -872,23 +873,15 @@ export async function main(argv = process.argv.slice(2)) {
   const slotAgent = options.slot ? config.slots[options.slot].agent : undefined;
   if (options.agent || slotAgent) config = { ...config, agent: options.agent || slotAgent };
   if (options.action === 'edit') return edit(store, config);
+  if (options.claudeApi) {
+    // Also applied by launch() after it re-reads the project (claudeApiConfig); never saved.
+    config = claudeApiConfig(config);
+    if (options.mode === 'pi') options.args = claudeApiArgs(options.args);
+  }
   validate(config, { storage: store.root });
   const projectConfig = config;
   const resolved = resolveEnvironment(store, config);
   config = resolved.config;
-  if (options.claudeApi) {
-    // Pi on the Anthropic API with the host's Console API key, for this launch only. Never the
-    // Claude subscription proxy: that one serves Claude Code alone.
-    config = {
-      ...config,
-      agent: 'pi',
-      credentials: {
-        ...config.credentials,
-        proxy: { provider: 'anthropic', models: [], maxRequests: 1000, maxConcurrent: 4 },
-      },
-    };
-    if (options.mode === 'pi') options.args = claudeApiArgs(options.args);
-  }
   if (options.action === 'extensions-list') {
     console.log(
       config.extensions.length

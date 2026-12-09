@@ -81,6 +81,21 @@ const SESSION_OPTIONS = new Set([
   '--no-session',
 ]);
 
+/**
+ * pis --claude-api for one launch: Pi with the anthropic API-key proxy (host Console key). Never
+ * the Claude subscription proxy, which serves Claude Code alone. Not saved.
+ */
+export function claudeApiConfig(config) {
+  return {
+    ...config,
+    agent: 'pi',
+    credentials: {
+      ...config.credentials,
+      proxy: { provider: 'anthropic', models: [], maxRequests: 1000, maxConcurrent: 4 },
+    },
+  };
+}
+
 /** Pi model used by pis --claude-api unless the arguments choose one. */
 export const CLAUDE_API_MODEL = 'anthropic/claude-opus-5-5';
 
@@ -565,6 +580,7 @@ async function launchOnce(store, config, options) {
         // A per-launch --claude/--agent override must never be saved or break stale-config checks.
         const storedConfig = config;
         if (options.agent) config = { ...config, agent: options.agent };
+        if (options.claudeApi) config = claudeApiConfig(config);
         const slotConfig = slot ? config.slots?.[slot] : undefined;
         if (slot) {
           assert(slotConfig, `Unknown agent slot ${slot}; start it with pis --slot ${slot} to create it.`);
