@@ -749,7 +749,7 @@ export function claudeProxyLogger(store, token) {
   };
   let saved = 'unknown';
   try {
-    saved = `${Math.floor((Date.now() - fs.statSync(tokenPath(store)).mtimeMs) / 86400000)} day(s) ago`;
+    saved = `${Math.max(0, Math.floor((Date.now() - fs.statSync(tokenPath(store)).mtimeMs) / 86400000))} day(s) ago`;
   } catch {}
   write(
     `proxy started: token kind=${token.match(/^sk-ant-(oat\d+)-/)?.[1] || 'unknown'}, length=${token.length}, login file saved ${saved}`,
