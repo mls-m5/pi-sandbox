@@ -50,9 +50,9 @@ test('Anthropic Console key: login refuses subscription tokens; proxy swaps x-ap
   config.credentials.proxy = { provider: 'anthropic', models: [] };
   validate(config, { storage: store.root });
   assert.equal(API_PRESETS.anthropic.url, 'https://api.anthropic.com/v1');
-  await assert.rejects(saveApiProfile(store, 'anthropic', API_PRESETS.anthropic.url, 'sk-ant-oat01-subscription-token'), /sk-ant-api/);
+  await assert.rejects(saveApiProfile(store, 'anthropic', API_PRESETS.anthropic.url, 'sk-ant-oat01-subscription-token'), /subscription token/);
   await assert.rejects(prepareProxy(store, config), /pis --login anthropic/);
-  const key = 'sk-ant-api03-real-secret-only-on-host';
+  const key = 'sk-ant-usr01-real-secret-only-on-host';
   const tty = terminal(['', key]);
   await promptApiProfile(store, 'anthropic', tty);
   assert.ok(!tty.text().includes(key));

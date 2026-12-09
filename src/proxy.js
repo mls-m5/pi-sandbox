@@ -39,11 +39,11 @@ function credentialFor(provider, apiKey) {
     return {};
   }
   if (provider === 'openai-codex') return { apiKey, ...codexClaims(apiKey) };
-  // Only Console API keys: a subscription OAuth token (sk-ant-oat) is for Claude Code alone.
+  // Console keys only (sk-ant-api…, sk-ant-usr…): subscription OAuth tokens are for Claude Code alone.
   if (provider === 'anthropic')
     assert(
-      typeof apiKey === 'string' && apiKey.startsWith('sk-ant-api'),
-      'The anthropic provider accepts only Anthropic Console API keys (sk-ant-api...).',
+      typeof apiKey === 'string' && !/^sk-ant-(oat|ort)/.test(apiKey),
+      'The anthropic provider refuses Claude subscription tokens (sk-ant-oat...); use a Console API key.',
     );
   assert(
     typeof apiKey === 'string' &&

@@ -263,18 +263,12 @@ export async function saveApiProfile(store, name, url, key, models) {
     name === 'ollama' ? 'Local Ollama profiles do not accept API keys.' : 'Invalid API key.',
   );
   // A Claude subscription token belongs to pis --login claude (Claude Code only), never to Pi.
-  if (name === 'anthropic' && !key.startsWith('sk-ant-api')) {
-    // Describe what arrived without revealing the key: its length, where the expected prefix
-    // occurs and the (escaped) characters in front of it, which are not part of the key.
-    const at = key.indexOf('sk-ant-');
-    const detail =
-      at < 0
-        ? `no "sk-ant-" prefix in ${key.length} characters; it starts with a ${/^[A-Za-z0-9]/.test(key) ? 'letter/digit' : JSON.stringify(key[0])}`
-        : `${key.length} characters; "${key.slice(at, at + 10)}" found at position ${at}, preceded by ${JSON.stringify(key.slice(Math.max(0, at - 12), at))}`;
-    throw new Error(
-      `pis --login anthropic needs an Anthropic Console API key (sk-ant-api...). Received: ${detail}. A subscription token (sk-ant-oat...) is only for pis --login claude.`,
-    );
-  }
+  // A Claude subscription token belongs to pis --login claude (Claude Code only), never to Pi.
+  // Console keys come in more than one form (sk-ant-api…, sk-ant-usr…), so only OAuth is refused.
+  assert(
+    name !== 'anthropic' || !/^sk-ant-(oat|ort)/.test(key),
+    'pis --login anthropic needs an Anthropic Console API key from platform.claude.com. A subscription token (sk-ant-oat...) is only for pis --login claude.',
+  );
   const profile = {
     version: 1,
     provider: name,
