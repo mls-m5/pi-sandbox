@@ -19,6 +19,7 @@ export function readTerminalLine({
     return Promise.reject(new Error(ttyError));
   return new Promise((resolve, reject) => {
     let value = '',
+      escape = '',
       settled = false;
     const wasRaw = Boolean(input.isRaw),
       decoder = new StringDecoder('utf8');
@@ -45,6 +46,19 @@ export function readTerminalLine({
     const onData = (chunk) => {
       const text = typeof chunk === 'string' ? chunk : decoder.write(chunk);
       for (const char of text) {
+        // Terminal escape sequences (bracketed-paste markers ESC[200~ / ESC[201~, arrow keys)
+        // are dropped whole, so a pasted key is not saved as "[200~key[201~".
+        if (escape || char === '\x1b') {
+          escape += char;
+          const csi = escape[1] === '[';
+          if (
+            escape.length > 8 ||
+            (escape.length === 2 && !csi) ||
+            (csi && escape.length > 2 && char >= '@' && char <= '~')
+          )
+            escape = '';
+          continue;
+        }
         if (char === '\x03' || char === '\x04') {
           onCancel();
           return;

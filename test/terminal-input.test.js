@@ -49,3 +49,11 @@ test('piped line reader preserves split Unicode, bounds raw bytes and removes on
   await assert.rejects(readPipedLine({ input: chunks(), maxBytes: 5, limitError: 'bounded' }), /bounded/);
   const double = new PassThrough(); double.end('text\n\n'); await assert.rejects(readPipedLine({ input: double, maxBytes: 100, lineError: 'one line' }), /one line/);
 });
+
+test('bracketed-paste markers and arrow keys are dropped whole, even split across chunks', async () => {
+  const tty = terminal();
+  const pending = readTerminalLine({ ...tty, prompt: 'Key: ' });
+  tty.input.write('\x1b[200~sk-ant-api03-abc');
+  tty.input.write('\x1b[2'); tty.input.write('01~\x1b[D\x1bOx\r');
+  assert.equal(await pending, 'sk-ant-api03-abcx');
+});

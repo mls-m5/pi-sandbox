@@ -360,6 +360,6 @@ export async function promptApiProfile(
   const key =
     name === 'ollama'
       ? undefined
-      : await ask('API key (hidden): ', { hidden: true, maxBytes: 4096 });
+      : (await ask('API key (hidden): ', { hidden: true, maxBytes: 4096 })).trim();
   await saveApiProfile(store, name, url, key, models);
 }
