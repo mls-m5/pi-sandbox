@@ -789,7 +789,7 @@ test('PIS_NET_DEBUG writes content-free events for state, receive, send and wake
 const rewakeScript = fileURLToPath(new URL('../src/runtime/claude-network-rewake.mjs', import.meta.url));
 function runRewake(env) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [rewakeScript], { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [rewakeScript], { env: { PATH: process.env.PATH, PIS_REWAKE_PID_FILE: path.join(os.tmpdir(), `pis-rewake-test-${process.pid}.pid`), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });

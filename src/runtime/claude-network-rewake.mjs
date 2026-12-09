@@ -62,9 +62,11 @@ export async function watch(socketPath, { maxMs = 23 * 3600_000, waitSeconds = 3
 
 async function main() {
   const socketPath = process.env.PIS_NET_SOCKET;
-  if (!socketPath || otherWatcherAlive(REWAKE_PID_FILE)) return 0;
+  // The override is for tests run inside a pis container that has its own live watcher.
+  const pidFile = process.env.PIS_REWAKE_PID_FILE || REWAKE_PID_FILE;
+  if (!socketPath || otherWatcherAlive(pidFile)) return 0;
   try {
-    fs.writeFileSync(REWAKE_PID_FILE, String(process.pid), { mode: 0o600 });
+    fs.writeFileSync(pidFile, String(process.pid), { mode: 0o600 });
   } catch {
     return 0;
   }
