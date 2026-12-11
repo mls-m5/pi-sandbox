@@ -6,6 +6,7 @@ import { validate } from './config.js';
 import { randomInt } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { validateHostGitRequest } from './git-push.js';
+import { validatePublishRequest } from './host-publish.js';
 
 const MAX_BYTES = 4096;
 
@@ -75,7 +76,9 @@ export async function startAptRequestServer(
         proposal =
           request?.type === 'git-command'
             ? validateHostGitRequest(request)
-            : validateAptProposal(request, config, store);
+            : request?.type === 'publish'
+              ? validatePublishRequest(request, config)
+              : validateAptProposal(request, config, store);
         socket.end('{"ok":true}\n');
       } catch {
         socket.end('{"ok":false}\n');

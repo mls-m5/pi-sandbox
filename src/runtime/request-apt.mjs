@@ -58,6 +58,20 @@ export default function (pi) {
         return requestHostAction({ type: 'apt-packages', ...params }, ctx);
       },
     });
+  if (process.env.PIS_HOST_GIT_ONLY !== '1' && process.env.PIS_PUBLISH_TARGETS)
+    pi.registerTool({
+      name: 'request_host_publish',
+      label: 'Request host publish',
+      exposure: 'model-only',
+      description: `Request publishing one configured project folder to its configured ssh:// destination. The host user configured the targets; you can only choose one by name. pis stops you, shows the user the folder, destination, file count and delete mode, and runs rsync on the host only after the user types a confirmation code. Build and check the folder first. Do not claim it was published before the host reports success after the restart. Configured targets: ${process.env.PIS_PUBLISH_TARGETS}`,
+      parameters: Type.Object({
+        target: Type.String({ description: 'Name of a configured publish target' }),
+        reason: Type.String({ description: 'What is being published and why' }),
+      }),
+      async execute(_id, params, _signal, _update, ctx) {
+        return requestHostAction({ type: 'publish', ...params }, ctx);
+      },
+    });
   pi.registerTool({
     name: 'request_host_git',
     label: 'Request host Git command',

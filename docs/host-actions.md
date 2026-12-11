@@ -22,6 +22,36 @@ The model can suggest inappropriate packages or misleading reasons. The reason i
 
 This is not a defense against a malicious host user, kernel/container escape, or all terminal-emulator attacks. The sandbox may print misleading text while it runs. Real authorization happens in pis after the sandbox has been stopped, with a new confirmation challenge not supplied by the sandbox. The two-digit code prioritizes usability and protection against accidental generic responses, not strong resistance to guessing; it is not an authentication secret. Never approve solely because the model says an operation is safe.
 
+## Publishing a folder over SSH (`request_host_publish`)
+
+Configure named targets in `pis --edit`:
+
+```json
+"publish": {
+  "site": {
+    "from": "dist",
+    "to": "ssh://deploy@example.com/var/www/site",
+    "description": "Public web site"
+  },
+  "docs": {
+    "from": "build/docs",
+    "to": "ssh://me@example.org:2222/~/public_html/docs",
+    "delete": true
+  }
+}
+```
+
+- `from`: a folder in the project (relative, normalized, no symlink anywhere in its path). Its **contents** are copied.
+- `to`: `ssh://[user@]host[:port]/absolute/path`, or `/~/path` for a folder in the remote home. Letters, digits and `._~+-/` only; no `.`/`..` segments, not the remote root.
+- `delete` (default `false`): mirror mode (`rsync --delete`), removing server files that are not in the folder. The approval shows this in red.
+- `description`: optional, shown to the agent.
+
+When targets exist, interactive Pi and Claude launches of the **main agent** get the `request_host_publish` tool (`target`, `reason`); its description lists the targets. The agent can only name a target: source, destination and delete mode come from host configuration it cannot edit. Slots and shared-environment followers (Git-only proposal socket) do not get the tool.
+
+Like the other proposals, the agent stops; after the container is gone pis shows the target, source folder, destination, number and size of regular files, whether files will be deleted and the untrusted reason, then asks for a fresh two-digit code. Enter or anything else declines and copies nothing. On approval the host runs `/usr/bin/rsync --recursive --times --chmod=D755,F644 --protect-args` (plus `--delete` when configured) with an argument array, no shell. Symlinks and special files are **never sent or followed** (skipped, and counted in the dialog). SSH uses the same hardening as the Git push: `/usr/bin/ssh -F /dev/null`, `BatchMode=yes`, `StrictHostKeyChecking=yes` against your `~/.ssh/known_hosts`, no proxies, forwardings or local commands; your SSH agent and default identities are used, `~/.ssh/config` aliases are not. rsync's environment holds only `PATH`, `HOME` and `SSH_AUTH_SOCK`. After success the agent restarts with `--continue` and a fixed notice (uses tokens). A failure is reported without retry; the destination may then be partly updated.
+
+Requirements: `rsync` on the host (`/usr/bin/rsync`) and on the server, and the server's host key already in `~/.ssh/known_hosts` (connect once with `ssh` first). Tested offline with a fake rsync (arguments, symlink handling, dialog, proposal socket, tool exposure); a real transfer to a server is not yet verified.
+
 ## Host Git commands: push implemented
 
 The image-owned `request_host_git` tool accepts a relative `repo`, an `args` array (without the `git` executable), and a short `reason`. It proposes a single Git command, never a shell string. Currently the only allowlisted form is:

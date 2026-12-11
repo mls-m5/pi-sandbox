@@ -29,6 +29,7 @@ import {
 } from './claude-code.js';
 import { schedulePrune } from './prune.js';
 import { prepareGitPush, approveGitPush } from './git-push.js';
+import { approvePublish, preparePublish } from './host-publish.js';
 import { GIT_IDENTITY_FILE, prepareGitIdentity } from './git-identity.js';
 import {
   addEnvironmentPackages,
@@ -80,6 +81,13 @@ const SESSION_OPTIONS = new Set([
   '--fork',
   '--no-session',
 ]);
+
+/** One line per configured publish target for the agent's tool description (names only matter). */
+export function publishTargetsText(publish) {
+  return Object.entries(publish)
+    .map(([name, target]) => `${name}: ${target.from}/ -> ${target.to}${target.delete ? ' (mirror, deletes extra files)' : ''}${target.description ? ` - ${target.description}` : ''}`)
+    .join('; ');
+}
 
 /**
  * pis --claude-api for one launch: Pi with the anthropic API-key proxy (host Console key). Never
@@ -374,6 +382,8 @@ export function launchArgs(
       `${aptRequests.directory}:/pis/apt:ro${sharedLabel}`,
     );
   if (aptRequests?.gitOnly) args.push('--env', 'PIS_HOST_GIT_ONLY=1');
+  else if (aptRequests && config.publish && Object.keys(config.publish).length)
+    args.push('--env', `PIS_PUBLISH_TARGETS=${publishTargetsText(config.publish)}`);
   const networkPush =
     config.network &&
     config.networkPush !== false &&
@@ -990,6 +1000,20 @@ async function launchOnce(store, config, options) {
             containerStopped,
             'Cannot confirm sandbox shutdown; no host action was performed.',
           );
+          if (proposal.type === 'publish') {
+            const publish = preparePublish(config, proposal);
+            if (await approvePublish(publish)) {
+              await publish.run();
+              console.error(`pis: published ${publish.from}/ to ${publish.url}. Restarting the agent…`);
+              return {
+                type: RESTART,
+                packages: [],
+                notice: `[pis] The user approved publish target "${publish.name}". rsync reported success copying ${publish.from}/ (${publish.files} files) to ${publish.url}. The agent has restarted. Continue the previous task; do not repeat this publish.`,
+              };
+            }
+            console.error('pis: publish declined; nothing was copied.');
+            return status;
+          }
           if (proposal.type === 'git-push') {
             const push = await prepareGitPush(config, proposal);
             try {

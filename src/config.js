@@ -5,6 +5,7 @@ import { DEFAULT_PROXY } from './proxy.js';
 import { validateBergetModelSettings } from './berget-models.js';
 import { DEFAULT_EXTENSIONS, extensionManifest } from './extensions.js';
 import { HINTS, SCHEMA_REFERENCE } from './config-schema.js';
+import { validatePublishTargets } from './host-publish.js';
 
 export const ID_PATTERN = /^[a-z0-9]{5}$/;
 export const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
@@ -140,6 +141,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'hostGitIdentity',
       'keepGoing',
       'sharedTools',
+      'publish',
       'slots',
       'environment',
       'network',
@@ -190,6 +192,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
     );
   if (config.hostGitIdentity !== undefined)
     assert(typeof config.hostGitIdentity === 'boolean', 'hostGitIdentity must be true or false.');
+  if (config.publish !== undefined) validatePublishTargets(config.publish);
   if (config.sharedTools !== undefined)
     assert(typeof config.sharedTools === 'boolean', 'sharedTools must be true or false.');
   if (config.keepGoing !== undefined)

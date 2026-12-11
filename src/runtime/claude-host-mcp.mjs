@@ -90,10 +90,31 @@ const networkToolDefinitions = (env) =>
       }))
     : [];
 
-// Shared-environment followers (and web Git-only launches) may propose Git pushes, not packages.
+const publishTool = (targets) => ({
+  name: 'request_host_publish',
+  description: `Request publishing one configured project folder to its configured ssh:// destination. The host user configured the targets; you can only choose one by name. pis stops you, shows the user the folder, destination, file count and delete mode, and runs rsync on the host only after the user types a confirmation code. Build and check the folder first. Do not claim it was published before the host reports success after the restart. Configured targets: ${targets}`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      target: { type: 'string', description: 'Name of a configured publish target' },
+      reason: { type: 'string', description: 'What is being published and why' },
+    },
+    required: ['target', 'reason'],
+    additionalProperties: false,
+  },
+  action: 'publish',
+});
+
+// Shared-environment followers and slots (Git-only) may propose Git pushes, not packages or
+// publishing. Publishing is offered only when the host configured targets.
 const hostTools = (env) =>
   env.PIS_APT_SOCKET
-    ? TOOLS.filter((tool) => env.PIS_HOST_GIT_ONLY !== '1' || tool.action !== 'apt-packages')
+    ? [
+        ...TOOLS.filter((tool) => env.PIS_HOST_GIT_ONLY !== '1' || tool.action !== 'apt-packages'),
+        ...(env.PIS_HOST_GIT_ONLY !== '1' && env.PIS_PUBLISH_TARGETS
+          ? [publishTool(env.PIS_PUBLISH_TARGETS)]
+          : []),
+      ]
     : [];
 
 export async function callTool(params, env = process.env, stop = stopClaude) {

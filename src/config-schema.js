@@ -81,6 +81,23 @@ export const PROJECT_SCHEMA = {
         },
       },
     },
+    publish: {
+      type: 'object',
+      description:
+        'Named publish targets the agent may REQUEST with request_host_publish (it can only name one). The host stops the agent, shows folder, destination, file count and delete mode, and asks for a two-digit code; then rsync runs on the host with your SSH agent/keys (strict known_hosts, no ssh config). Example: { "site": { "from": "dist", "to": "ssh://deploy@example.com/var/www/site" } }. See docs/host-actions.md.',
+      propertyNames: { pattern: '^[a-z0-9][a-z0-9-]{0,31}$' },
+      additionalProperties: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['from', 'to'],
+        properties: {
+          from: { type: 'string', description: 'Folder in the project, relative (for example "dist"). Its contents are copied; symlinks are skipped.' },
+          to: { type: 'string', pattern: '^ssh://', description: 'ssh://[user@]host[:port]/absolute/path or ssh://host/~/path-in-home. The host key must already be in ~/.ssh/known_hosts. rsync is needed on both sides.' },
+          delete: { type: 'boolean', default: false, description: 'Also delete files on the server that are not in the folder (rsync --delete). Shown in red in the approval.' },
+          description: { type: 'string', description: 'Shown to the agent in the tool description.' },
+        },
+      },
+    },
     sharedTools: {
       type: 'boolean',
       default: true,
