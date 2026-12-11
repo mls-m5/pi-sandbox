@@ -34,6 +34,9 @@ test('ssh destinations are strict and never option-like', () => {
 
 test('publish targets in the project configuration are validated', () => {
   const config = defaults('abc12', '/work/app', 'app');
+  assert.equal(config.examples.publish.site.to, 'ssh://deploy@example.com/var/www/site', 'inert example in every config');
+  assert.equal(config.publish, undefined, 'nothing is published unless the user configures it');
+  assert.throws(() => validate({ ...config, examples: { ...config.examples, publish: { Bad: {} } } }, { paths: false }), /publish/);
   validate({ ...config, publish: { site: { from: 'dist', to: 'ssh://u@h.se/var/www', delete: true, description: 'Web site' } } }, { paths: false });
   for (const publish of [
     { Site: { from: 'dist', to: 'ssh://h/x' } },

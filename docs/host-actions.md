@@ -24,7 +24,7 @@ This is not a defense against a malicious host user, kernel/container escape, or
 
 ## Publishing a folder over SSH (`request_host_publish`)
 
-Configure named targets in `pis --edit`:
+Configure named targets in `pis --edit` (every configuration also carries an inert copy under `examples.publish`; move it to a top-level `publish` key to activate it):
 
 ```json
 "publish": {

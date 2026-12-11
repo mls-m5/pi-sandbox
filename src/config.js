@@ -319,7 +319,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
   if (config.examples !== undefined) {
     object(
       config.examples,
-      ['mounts', 'extraInstructions', 'credentials', 'extensions', 'network', 'networkPush', 'networkWake'],
+      ['mounts', 'extraInstructions', 'credentials', 'extensions', 'network', 'networkPush', 'networkWake', 'publish'],
       'examples',
     );
     if (config.examples.network !== undefined)
@@ -329,10 +329,11 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
         'examples.network must be a valid network name.',
       );
     if (config.examples.extensions !== undefined) extensionManifest(config.examples.extensions);
+    if (config.examples.publish !== undefined) validatePublishTargets(config.examples.publish);
     if (config.examples.credentials !== undefined) {
       object(
         config.examples.credentials,
-        ['openai', 'berget', 'mistral', 'ollama', 'codex', 'direct'],
+        ['openai', 'berget', 'mistral', 'anthropic', 'ollama', 'codex', 'direct'],
         'examples.credentials',
       );
       // Credential examples are inert JSON objects, not active credential modes.
@@ -398,6 +399,14 @@ export function completeConfig(input) {
     network: 'team-a',
     networkPush: true,
     networkWake: false,
+    publish: {
+      site: {
+        from: 'dist',
+        to: 'ssh://deploy@example.com/var/www/site',
+        description: 'Copy to "publish" to activate; the agent may then request it',
+      },
+      docs: { from: 'build/docs', to: 'ssh://me@example.org:2222/~/public_html/docs', delete: true },
+    },
     credentials: {},
   });
   fill(config.examples?.credentials, {
@@ -412,6 +421,10 @@ export function completeConfig(input) {
     mistral: {
       env: [],
       proxy: { provider: 'mistral', models: [], maxRequests: 1000, maxConcurrent: 4 },
+    },
+    anthropic: {
+      env: [],
+      proxy: { provider: 'anthropic', models: [], maxRequests: 1000, maxConcurrent: 4 },
     },
     ollama: {
       env: [],
