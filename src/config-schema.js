@@ -78,8 +78,31 @@ export const PROJECT_SCHEMA = {
             description: 'Folders (relative to the project) the slot may write. When set, the rest of the project is mounted read-only except .git. Omit for full write access.',
           },
           agent: { enum: ['pi', 'claude'], description: 'Agent for this slot; defaults to the project agent.' },
+          ports: {
+            type: 'array',
+            maxItems: 32,
+            items: {
+              anyOf: [
+                { type: 'integer', minimum: 1024, maximum: 65535 },
+                { type: 'string', pattern: '^(lan:)?[0-9]{1,5}(:[0-9]{1,5})?$' },
+              ],
+            },
+            description: 'Ports for this slot (same syntax as the top-level ports; the main agent\'s ports are not used by slots).',
+          },
         },
       },
+    },
+    ports: {
+      type: 'array',
+      maxItems: 32,
+      items: {
+        anyOf: [
+          { type: 'integer', minimum: 1024, maximum: 65535 },
+          { type: 'string', pattern: '^(lan:)?[0-9]{1,5}(:[0-9]{1,5})?$' },
+        ],
+      },
+      description:
+        'Ports you can open from this computer while the agent runs, e.g. [5173, "8080:3000", "lan:8000"]. PORT = same number on both sides; HOST:CONTAINER = your port first, then the container\'s (like podman/docker -p). Bound to 127.0.0.1 (http://localhost:PORT); "lan:" also allows other computers on your network. The agent is told to serve on 0.0.0.0. pis --ports adds ports for one launch. See docs/ports.md.',
     },
     publish: {
       type: 'object',

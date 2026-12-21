@@ -43,6 +43,7 @@ import {
   removeLegacyClaudeCredentials,
 } from './claude-code.js';
 import { readTerminalLine } from './terminal-input.js';
+import { parsePortsOption } from './ports.js';
 import {
   createEnvironment,
   environmentDir,
@@ -77,6 +78,7 @@ Usage:
   pis [--project ID_OR_NAME] --claude --wait-claude # same as --wait for Claude
   pis [--project ID_OR_NAME] --claude --keep-going # ask Claude to continue until it says PIS-DONE
   pis [--project ID_OR_NAME] [--claude] --slot NAME # another agent in the same folder (own history; talks only to the main agent)
+  pis [--project ID_OR_NAME] --ports 5173,40034:2034,lan:8000 # also forward these ports for this launch
   pis [--project ID_OR_NAME] --wait-codex # wait for quota, resume saved Pi task
   pis [--project ID_OR_NAME] [--fresh] --auto-wait-codex [-- PI_ARGS...] # same as --wait for Codex
   pis --login claude                 # global Claude subscription token (setup-token)
@@ -126,6 +128,12 @@ the host must confirm exhaustion, then waits and continues the SAME session.
 Escape, new input/session/model changes or /codex-auto off cancel pending resume.
 Auto mode needs extensions and saved sessions; print/JSON/RPC are unsupported.
 Agent arguments belong after --. Explicit Pi session selectors override continuation.
+--ports LIST: open ports from this computer into the sandbox for this launch (adds to "ports"
+in pis --edit; same syntax). Comma-separated, no spaces:
+  5173            your localhost:5173 -> container port 5173
+  40034:2034      your localhost:40034 -> container port 2034 (HOST:CONTAINER, yours first, like podman -p)
+  lan:8000        also reachable from other computers on your network (binds all interfaces)
+Host ports 1024-65535. The agent is told the ports and to serve on 0.0.0.0. Slots use slots.NAME.ports.
 --wait-claude: when Claude hits its usage limit (HTTP 429 with a reset time >= 1 min away,
 seen by the host proxy) and makes no successful request for 30 s, pis stops the agent, waits
 until reset + 5 min (Ctrl-C cancels) and restarts it with --continue and a fixed notice. It also
@@ -243,6 +251,7 @@ export function parse(argv) {
         '--project',
         '--agent',
         '--slot',
+        '--ports',
         '--name',
         '--from',
         '--codex-account',
@@ -426,6 +435,10 @@ export function parse(argv) {
     '--claude-api starts Pi on the Anthropic API (pis --login anthropic); it is a launch option and cannot be combined with --claude/--agent.',
   );
   assert(!options.name || action === 'new', '--name is only valid with --new.');
+  if (options.ports !== undefined) {
+    assert(!action, '--ports is a launch option, not valid with management commands.');
+    parsePortsOption(options.ports);
+  }
   assert(
     !options.slot ||
       (!action && SLOT_PATTERN.test(options.slot) && !RESERVED_SLOTS.includes(options.slot)),

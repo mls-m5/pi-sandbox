@@ -30,6 +30,7 @@ Names: lowercase letters, digits and dashes, max 16; `main` and `update` are res
 - **Its own lock** (`slots/<name>/agent.lock`), so it runs while the main agent holds the project lock. Each slot runs once at a time.
 - **Instructions**: its role, the write rule, and the merge rule: commit on its own worktree/branch inside a folder it may write; never commit to, merge into or switch branches of the main working tree, because only the main agent merges. The main agent is told which slots exist and that it is the one that merges.
 - **Messaging only with the main agent**, both directions, host-enforced. Slots cannot reach each other or other projects, and other projects in the same network see only the main agent. A project without `network` always has a private network `slots-<id>` (names starting with `slots-` are reserved), so the main agent can reach slots created after it started; it learns their names with `list_peers` (the slot list in its instructions is only refreshed at its next start). Network push/wake/hooks work as for any agent ([network.md](network.md)).
+- **Its own ports only**: the main agent's `ports` are not forwarded to slots; set `slots.NAME.ports` or use `pis --slot NAME --ports …` ([ports.md](ports.md)).
 - **No apt requests**: a slot asks the main agent, which can request packages for the project. Git push proposals remain.
 
 ## Limits

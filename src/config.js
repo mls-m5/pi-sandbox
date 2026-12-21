@@ -6,6 +6,7 @@ import { validateBergetModelSettings } from './berget-models.js';
 import { DEFAULT_EXTENSIONS, extensionManifest } from './extensions.js';
 import { HINTS, SCHEMA_REFERENCE } from './config-schema.js';
 import { validatePublishTargets } from './host-publish.js';
+import { parsePorts } from './ports.js';
 
 export const ID_PATTERN = /^[a-z0-9]{5}$/;
 export const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
@@ -47,7 +48,8 @@ export function validateSlots(slots) {
       SLOT_PATTERN.test(name) && !RESERVED_SLOTS.includes(name),
       `Invalid slot name "${name.slice(0, 40)}": lowercase letters, digits and dashes, max 16, not "main" or "update".`,
     );
-    object(slot, ['role', 'write', 'agent'], `slots.${name}`);
+    object(slot, ['role', 'write', 'agent', 'ports'], `slots.${name}`);
+    if (slot.ports !== undefined) parsePorts(slot.ports, `slots.${name}.ports`);
     if (slot.role !== undefined)
       assert(
         typeof slot.role === 'string' && slot.role.length <= 2000,
@@ -142,6 +144,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'keepGoing',
       'sharedTools',
       'publish',
+      'ports',
       'slots',
       'environment',
       'network',
@@ -193,6 +196,20 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
   if (config.hostGitIdentity !== undefined)
     assert(typeof config.hostGitIdentity === 'boolean', 'hostGitIdentity must be true or false.');
   if (config.publish !== undefined) validatePublishTargets(config.publish);
+  if (config.ports !== undefined) parsePorts(config.ports, 'ports');
+  // Main agent and slots may run at the same time, so one host port belongs to one of them.
+  if (config.slots && typeof config.slots === 'object') {
+    const owners = new Map();
+    for (const [who, list] of [
+      ['main', config.ports],
+      ...Object.entries(config.slots).map(([name, slot]) => [`slot ${name}`, slot?.ports]),
+    ])
+      if (Array.isArray(list))
+        for (const { host } of parsePorts(list)) {
+          assert(!owners.has(host), `Host port ${host} is used by both ${owners.get(host)} and ${who}.`);
+          owners.set(host, who);
+        }
+  }
   if (config.sharedTools !== undefined)
     assert(typeof config.sharedTools === 'boolean', 'sharedTools must be true or false.');
   if (config.keepGoing !== undefined)
@@ -319,7 +336,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
   if (config.examples !== undefined) {
     object(
       config.examples,
-      ['mounts', 'extraInstructions', 'credentials', 'extensions', 'network', 'networkPush', 'networkWake', 'publish'],
+      ['mounts', 'extraInstructions', 'credentials', 'extensions', 'network', 'networkPush', 'networkWake', 'publish', 'ports'],
       'examples',
     );
     if (config.examples.network !== undefined)
@@ -330,6 +347,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       );
     if (config.examples.extensions !== undefined) extensionManifest(config.examples.extensions);
     if (config.examples.publish !== undefined) validatePublishTargets(config.examples.publish);
+    if (config.examples.ports !== undefined) parsePorts(config.examples.ports, 'examples.ports');
     if (config.examples.credentials !== undefined) {
       object(
         config.examples.credentials,
@@ -399,6 +417,7 @@ export function completeConfig(input) {
     network: 'team-a',
     networkPush: true,
     networkWake: false,
+    ports: [5173, '8080:3000', 'lan:8000'],
     publish: {
       site: {
         from: 'dist',

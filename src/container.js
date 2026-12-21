@@ -58,6 +58,14 @@ import {
 } from './claude-wait.js';
 import { imagePlan } from './image-plan.js';
 import { withDefaultExtensions } from './extensions.js';
+import {
+  assertPortsFree,
+  mergePorts,
+  parsePorts,
+  parsePortsOption,
+  portsInstructions,
+  publishArgs,
+} from './ports.js';
 export { BASE_IMAGE, PI_VERSION, containerfile, imagePlan } from './image-plan.js';
 
 export const CONTAINER_HOME = '/pis/home';
@@ -276,6 +284,7 @@ export function launchArgs(
     slot,
     write,
     tools,
+    ports = [],
     selinux = false,
     tty = Boolean(process.stdin.isTTY && process.stdout.isTTY && interactiveOutput(command)),
     stdinIsTTY = Boolean(process.stdin.isTTY),
@@ -289,6 +298,7 @@ export function launchArgs(
     'Direct credential forwarding is no longer supported; configure credentials.proxy.',
   );
   assert(network === undefined || network === 'none', 'Unsupported internal network override.');
+  assert(!(network === 'none' && ports.length), 'Forwarded ports need the container network.');
   const workdir = within(config.root, cwd) ? cwd : config.root;
   const isClaude = config.agent === 'claude';
   const claudeProxy = proxy?.provider === 'claude';
@@ -321,6 +331,7 @@ export function launchArgs(
     '--name',
     name,
     ...(network ? ['--network=none'] : []),
+    ...publishArgs(ports),
     ...(openStdin ? ['--interactive'] : []),
     ...(tty ? ['--tty'] : []),
     '--userns=keep-id',
@@ -769,12 +780,26 @@ async function launchOnce(store, config, options) {
         } else privateDir(path.join(store.agentDir(config.id, slot), 'state'));
         const tools = sharedTools(store, config, { environment, role: resolved.role, slot });
         if (tools) privateDir(tools.dir);
+        // The main agent's ports are not given to slots (both may run at once).
+        const ports = mergePorts(
+          parsePorts((slot ? slotConfig.ports : config.ports) || []),
+          options.ports ? parsePortsOption(options.ports) : [],
+        );
+        if (ports.length) {
+          await assertPortsFree(ports);
+          console.error(
+            `pis: ports: ${ports
+              .map(({ host, container, lan }) => `${lan ? `${host} (all interfaces)` : `http://localhost:${host}`} -> container ${container}`)
+              .join(', ')}`,
+          );
+        }
         // Slot role and merge rules (or, for a main agent with slots, who its slots are), and
         // the shared toolchain folder.
         const instructions = runsAgentTask(options, isClaude)
           ? [
               slotInstructions(config, slot),
               toolsInstructions(tools, { environment, main: config.name || config.id }),
+              portsInstructions(ports),
             ]
               .filter(Boolean)
               .join('\n\n') || undefined
@@ -878,6 +903,7 @@ async function launchOnce(store, config, options) {
             slot,
             write: slotConfig?.write,
             tools,
+            ports,
             selinux: info.host.security.selinuxEnabled,
           };
           // Validate the invocation before consuming any messages.
