@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
-import { validatePushUrl, validateHostGitRequest, prepareGitPush, approveGitPush } from '../src/git-push.js';
+import { validatePushUrl, validateHostGitRequest, prepareGitPush, approveGitPush, trackingRef, writeLooseRef } from '../src/git-push.js';
 import { restartOptions } from '../src/container.js';
 
 const commit = 'a'.repeat(40);
@@ -183,4 +183,36 @@ test('host push approval shows full destination, commit and branch; decline neve
     assert.match(transcript, /Branch: refs\/heads\/main/);
     input.destroy(); output.destroy();
   }
+});
+
+test('after a successful push the remote-tracking ref is updated like git push would, without running Git in the repo', async t => {
+  const { dir, root, git, proposal } = fixture(t);
+  const ok = () => { const child = new EventEmitter(); setImmediate(() => child.emit('exit', 0)); return child; };
+  const push = await prepareGitPush({ root }, proposal, { spawnImpl: ok });
+  t.after(() => push.close());
+  assert.equal(push.tracking, 'refs/remotes/origin/main');
+  assert.throws(() => push.updateTracking(), /only after/);
+  await push.push();
+  assert.equal(push.updateTracking(), true);
+  assert.equal(git(['rev-parse', 'origin/main']), proposal.commit);
+  assert.equal(git(['status', '-sb']).split('\n')[0].includes('ahead'), false);
+
+  assert.equal(trackingRef(proposal, ['+refs/heads/*:refs/remotes/origin/*']), 'refs/remotes/origin/main');
+  assert.equal(trackingRef(proposal, ['+refs/heads/main:refs/remotes/origin/main']), undefined, 'only the standard refspec');
+  assert.equal(trackingRef(proposal, []), undefined);
+  // A symlinked component, a held lock or a non-file ref: nothing is written outside .git.
+  const gitDir = path.join(root, '.git');
+  const outside = path.join(dir, 'outside'); fs.mkdirSync(outside);
+  fs.rmSync(path.join(gitDir, 'refs/remotes'), { recursive: true, force: true });
+  fs.symlinkSync(outside, path.join(gitDir, 'refs/remotes'));
+  assert.equal(writeLooseRef(gitDir, 'refs/remotes/origin/main', proposal.commit), false);
+  assert.deepEqual(fs.readdirSync(outside), []);
+  fs.rmSync(path.join(gitDir, 'refs/remotes'));
+  fs.mkdirSync(path.join(gitDir, 'refs/remotes/origin'), { recursive: true });
+  fs.writeFileSync(path.join(gitDir, 'refs/remotes/origin/main.lock'), '');
+  assert.equal(writeLooseRef(gitDir, 'refs/remotes/origin/main', proposal.commit), false);
+  fs.rmSync(path.join(gitDir, 'refs/remotes/origin/main.lock'));
+  fs.symlinkSync(path.join(outside, 'x'), path.join(gitDir, 'refs/remotes/origin/main'));
+  assert.equal(writeLooseRef(gitDir, 'refs/remotes/origin/main', proposal.commit), false);
+  assert.ok(!fs.existsSync(path.join(outside, 'x')));
 });

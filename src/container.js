@@ -1045,11 +1045,15 @@ async function launchOnce(store, config, options) {
             try {
               if (await approveGitPush(push)) {
                 await push.push();
-                console.error('pis: host Git push succeeded. Restarting Pi…');
+                const tracked = push.updateTracking();
+                const trackingName = push.tracking?.slice('refs/remotes/'.length);
+                console.error(
+                  `pis: host Git push succeeded${tracked ? `; ${trackingName} updated` : ''}. Restarting the agent…`,
+                );
                 return {
                   type: RESTART,
                   packages: [],
-                  notice: `[pis] The user approved a host Git push. Git reported success pushing commit ${push.commit} to ${push.url}, branch ${push.ref}. The agent has restarted. Continue the previous task; do not repeat this push.`,
+                  notice: `[pis] The user approved a host Git push. Git reported success pushing commit ${push.commit} to ${push.url}, branch ${push.ref}.${tracked ? ` The remote-tracking ref ${trackingName} now points to that commit.` : ''} The agent has restarted. Continue the previous task; do not repeat this push.`,
                 };
               }
               console.error('pis: Git push declined; no host push was executed.');

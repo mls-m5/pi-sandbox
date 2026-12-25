@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { assert, within } from './util.js';
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 
 const exec = promisify(execFile);
@@ -207,6 +207,61 @@ function repositoryGitDirectory(root, repo) {
   return gitDir;
 }
 
+/**
+ * refs/remotes/REMOTE/BRANCH when the remote has the standard fetch refspec
+ * (+refs/heads/*:refs/remotes/NAME/*); otherwise none, as git push would do.
+ */
+export function trackingRef(proposal, fetchSpecs) {
+  const branch = proposal.ref.slice('refs/heads/'.length);
+  const targets = fetchSpecs
+    .map((spec) => /^\+?refs\/heads\/\*:(refs\/remotes\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})\/\*$/.exec(spec.trim()))
+    .filter(Boolean)
+    .map((match) => `${match[1]}/${branch}`);
+  return targets.length === 1 ? targets[0] : undefined;
+}
+
+/**
+ * Write one loose ref in the shared Git directory without running Git there (its config
+ * and hooks are untrusted). Every path component must be a real directory, the ref a
+ * regular file or missing, and no Git lock may be held; otherwise nothing is written.
+ */
+export function writeLooseRef(gitDir, ref, commit) {
+  assert(/^[a-f0-9]{40}$/.test(commit) && /^refs\/remotes\/[A-Za-z0-9._/-]+$/.test(ref) && !ref.includes('..'), 'Invalid tracking ref.');
+  try {
+    let dir = gitDir;
+    directory(dir);
+    const parts = ref.split('/');
+    for (const part of parts.slice(0, -1)) {
+      dir = path.join(dir, part);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { mode: 0o755 });
+      directory(dir);
+    }
+    // No component may have been swapped for a symlink (slots can share .git).
+    const expected = path.join(fs.realpathSync(gitDir), ...parts.slice(0, -1));
+    const unmoved = () => assert(fs.realpathSync(dir) === expected, 'moved');
+    unmoved();
+    const file = path.join(dir, parts.at(-1));
+    if (fs.existsSync(`${file}.lock`) || fs.existsSync(path.join(gitDir, 'packed-refs.lock'))) return false;
+    let current;
+    try {
+      current = fs.lstatSync(file);
+    } catch {}
+    if (current && (!current.isFile() || current.isSymbolicLink())) return false;
+    const temp = `${file}.pis-${randomBytes(6).toString('hex')}`;
+    fs.writeFileSync(temp, `${commit}\n`, { flag: 'wx', mode: 0o644 });
+    try {
+      unmoved();
+      fs.renameSync(temp, file);
+    } catch (error) {
+      fs.rmSync(temp, { force: true });
+      throw error;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Snapshot object data into a fresh bare repo. Never execute Git in the shared
 // working tree, and never copy its config, hooks, refs, alternates or helpers.
 export async function prepareGitPush(
@@ -255,6 +310,7 @@ export async function prepareGitPush(
     const urls = pushUrls.length ? pushUrls : await readRemote(`remote.${proposal.remote}.url`);
     assert(urls.length === 1, 'Remote must have exactly one push destination.');
     const url = validatePushUrl(urls[0]);
+    const tracking = trackingRef(proposal, await readRemote(`remote.${proposal.remote}.fetch`));
     const bare = path.join(temp, 'repo.git');
     await git(['init', '--bare', '--template=', bare]);
     await git(['--git-dir', bare, 'check-ref-format', proposal.ref]);
@@ -294,6 +350,7 @@ export async function prepareGitPush(
       'Requested object is not a commit.',
     );
     await git(['--git-dir', bare, 'update-ref', 'refs/heads/pis-approved', proposal.commit]);
+    if (tracking) await git(['--git-dir', bare, 'check-ref-format', tracking]);
     await git(['--git-dir', bare, 'fsck', '--full', '--strict', '--no-reflogs']);
     let closed = false,
       used = false;
@@ -361,6 +418,12 @@ export async function prepareGitPush(
                 );
           });
         });
+      },
+      tracking,
+      /** After a successful push: what `git push REMOTE` would do to the remote-tracking ref. */
+      updateTracking() {
+        assert(used && !closed, 'Tracking ref is updated only after this push.');
+        return tracking ? writeLooseRef(gitDir, tracking, proposal.commit) : false;
       },
       close() {
         if (!closed) {
