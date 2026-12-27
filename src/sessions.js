@@ -13,7 +13,7 @@ import { assert, privateDir, processIdentity, run } from './util.js';
 import { inspectLock } from './locks.js';
 import { RESERVED_SLOTS, SLOT_PATTERN } from './config.js';
 
-export const SESSION_BACKENDS = ['auto', 'dtach', 'tmux'];
+export const SESSION_BACKENDS = ['auto', 'dtach', 'tmux', 'matmux'];
 const AGENT_TYPES = { pi: 'pi', codex: 'pi', claude: 'claude' };
 const MAX_AGENTS = 16;
 const PIS_BIN = fileURLToPath(new URL('../bin/pis.js', import.meta.url));
@@ -140,17 +140,56 @@ function tmuxBackend(program) {
   };
 }
 
-/** The session program: the configured one, or dtach, else tmux. */
+// matmux (matterm >= 6a3080d): --new --detached, --list --names, --attach NAME. Its daemon does
+// not take the starting client's environment, so pis's variables go through /usr/bin/env.
+function matmuxBackend(program) {
+  const names = async () =>
+    new Promise((resolve) => {
+      const child = spawn(program, ['--list', '--names'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      let out = '';
+      child.stdout.on('data', (chunk) => {
+        out += chunk;
+      });
+      child.once('error', () => resolve([]));
+      child.once('exit', (code) => resolve(code === 0 ? out.split('\n').filter(Boolean) : []));
+    });
+  return {
+    name: 'matmux',
+    detachHint: 'Ctrl+B d leaves it running',
+    exists: async (name) => (await names()).includes(name),
+    async start(name, command, { cwd, env }) {
+      const vars = ['PIS_SESSION', 'PIS_FOLLOW_PID', 'PIS_FOLLOW_START', 'SSH_AUTH_SOCK', 'PATH']
+        .filter((key) => env[key])
+        .map((key) => `${key}=${env[key]}`);
+      const code = await exitCode(
+        program,
+        ['--new', '--detached', '--name', name, '--cwd', cwd, '--', '/usr/bin/env', ...vars, ...command],
+        { cwd, env },
+      );
+      assert(code === 0, `matmux could not start ${name}.`);
+    },
+    attach: (name) => run(program, ['--attach', name]),
+  };
+}
+
+/** The session program: the configured one, or dtach, else tmux (matmux only when chosen). */
 export function sessionBackend(setting = 'auto', env = process.env) {
-  assert(SESSION_BACKENDS.includes(setting), 'sessions must be "auto", "dtach" or "tmux".');
+  assert(SESSION_BACKENDS.includes(setting), 'sessions must be "auto", "dtach", "tmux" or "matmux".');
   for (const name of setting === 'auto' ? ['dtach', 'tmux'] : [setting]) {
     const program = findProgram(name, env);
-    if (program) return name === 'dtach' ? dtachBackend(program) : tmuxBackend(program);
+    if (program)
+      return name === 'dtach'
+        ? dtachBackend(program)
+        : name === 'tmux'
+          ? tmuxBackend(program)
+          : matmuxBackend(program);
   }
   throw new Error(
     setting === 'auto'
       ? 'Background agents need dtach or tmux on this computer: sudo apt install dtach'
-      : `sessions is "${setting}" but ${setting} is not installed (sudo apt install ${setting}).`,
+      : setting === 'matmux'
+        ? 'sessions is "matmux" but matmux is not on PATH (install it from matterm).'
+        : `sessions is "${setting}" but ${setting} is not installed (sudo apt install ${setting}).`,
   );
 }
 

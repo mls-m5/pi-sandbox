@@ -186,3 +186,28 @@ test('backends, stop and the slot watchdog', async t => {
   assert.deepEqual(kills.filter(([, signal]) => signal === 'SIGTERM'), [[process.pid, 'SIGTERM']]);
   assert.equal(followMainAgent({}), undefined);
 });
+
+test('matmux backend: detached start through env, names list, attach by name', async t => {
+  const { bin, home } = fixture(t);
+  const log = path.join(home, 'matmux.log');
+  fs.writeFileSync(path.join(bin, 'matmux'), `#!${process.execPath}
+    const args = process.argv.slice(2);
+    require('fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
+    if (args[0] === '--list') console.log('pis-abc12-main\\nother');
+  `, { mode: 0o700 });
+  const backend = sessionBackend('matmux', { PATH: bin });
+  assert.equal(backend.name, 'matmux');
+  assert.equal(sessionBackend('auto', { PATH: bin }).name, 'dtach', 'auto never picks matmux');
+  assert.equal(await backend.exists('pis-abc12-main'), true);
+  assert.equal(await backend.exists('pis-abc12-web'), false);
+  await backend.start('pis-abc12-web', ['/usr/bin/node', '/x/pis.js', '--project', 'abc12', '--slot', 'web'], { cwd: home, env: { PIS_SESSION: 'pis-abc12-web', PIS_FOLLOW_PID: '42', PATH: '/usr/bin', SECRET: 'no' } });
+  await backend.attach('pis-abc12-web');
+  const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  const start = calls.find(args => args[0] === '--new');
+  assert.deepEqual(start.slice(0, 8), ['--new', '--detached', '--name', 'pis-abc12-web', '--cwd', home, '--', '/usr/bin/env']);
+  assert.ok(start.includes('PIS_SESSION=pis-abc12-web') && start.includes('PIS_FOLLOW_PID=42'));
+  assert.ok(!start.some(arg => arg.startsWith('SECRET=')), 'only pis variables are forwarded');
+  assert.deepEqual(start.slice(-2), ['--slot', 'web']);
+  assert.deepEqual(calls.at(-1), ['--attach', 'pis-abc12-web']);
+  assert.throws(() => sessionBackend('matmux', { PATH: '/nonexistent' }), /matmux is not on PATH/);
+});

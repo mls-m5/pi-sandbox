@@ -2,7 +2,7 @@
 
 Agents can run in detached terminal sessions on the host and be opened later. A session runs the ordinary `pis` command for that agent, so approvals, restarts after approved pushes/packages and cleanup work exactly as in a foreground terminal.
 
-Needs **dtach** (recommended: your terminal keeps its own scrolling while attached) or **tmux** on the host: `sudo apt install dtach`. Choose with `"sessions": "auto" | "dtach" | "tmux"` in `pis --edit` (`auto`: dtach, else tmux). A matmux backend is planned once matmux can start detached, list and end terminals by name.
+Needs **dtach** (recommended: your terminal keeps its own scrolling while attached) or **tmux** on the host: `sudo apt install dtach`. Choose with `"sessions": "auto" | "dtach" | "tmux" | "matmux"` in `pis --edit` (`auto`: dtach, else tmux; matmux only when chosen). **matmux** (from matterm, needs its scripting support, matterm commit 6a3080d or later) also keeps the terminal's own scrolling and redraws the history on attach. pis uses `matmux --new --detached --name NAME --cwd ROOT -- /usr/bin/env VARS… pis …`, `matmux --list --names` and `matmux --attach NAME`; the matmux daemon does not take the starting environment, so pis passes only `PIS_SESSION`, `PIS_FOLLOW_PID`/`PIS_FOLLOW_START`, `SSH_AUTH_SOCK` and `PATH` through `env` (other variables come from the daemon's environment). Detach with Ctrl+B d.
 
 ## Configure
 

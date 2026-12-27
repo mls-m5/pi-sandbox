@@ -206,7 +206,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
   if (config.ports !== undefined) parsePorts(config.ports, 'ports');
   if (config.autostart !== undefined) parseAgents(config.autostart, 'autostart');
   if (config.sessions !== undefined)
-    assert(SESSION_BACKENDS.includes(config.sessions), 'sessions must be "auto", "dtach" or "tmux".');
+    assert(SESSION_BACKENDS.includes(config.sessions), 'sessions must be "auto", "dtach", "tmux" or "matmux".');
   // Main agent and slots may run at the same time, so one host port belongs to one of them.
   if (config.slots && typeof config.slots === 'object') {
     const owners = new Map();

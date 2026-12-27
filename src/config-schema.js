@@ -86,9 +86,9 @@ export const PROJECT_SCHEMA = {
         'Agent slots that start in the background when the main agent starts, and stop when it ends. Entries are slot names or TYPE:COUNT (pi, codex = pi, claude), e.g. ["claude:1", "codex:2", "web"]; claude:2 means slots claude-1 and claude-2, created on first use. pis --agents replaces the list for one launch; pis --up starts the main agent in the background too. Attach with pis --attach NAME. Needs dtach or tmux. See docs/background.md.',
     },
     sessions: {
-      enum: ['auto', 'dtach', 'tmux'],
+      enum: ['auto', 'dtach', 'tmux', 'matmux'],
       default: 'auto',
-      description: 'Program for background agents: dtach (keeps your terminal\'s own scrolling), tmux, or auto (dtach, else tmux).',
+      description: 'Program for background agents: dtach (keeps your terminal\'s own scrolling), tmux, matmux (matterm, needs matmux scripting support), or auto (dtach, else tmux).',
     },
     ports: {
             type: 'array',

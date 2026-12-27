@@ -169,7 +169,7 @@ ends (restarts after approvals do not count); they also stop by themselves if it
 pis --up runs the main agent in the background too. Attach with pis --attach [NAME]
 (dtach: Ctrl-\\ leaves it running; tmux: Ctrl-b d). Approval questions (push, packages)
 appear in that agent's session: attach to answer them. Needs dtach or tmux
-("sessions": "auto" | "dtach" | "tmux"; dtach keeps your terminal's own scrolling).
+("sessions": "auto" | "dtach" | "tmux" | "matmux"; dtach and matmux keep your terminal's scrolling).
 --wait-claude: when Claude hits its usage limit (HTTP 429 with a reset time >= 1 min away,
 seen by the host proxy) and makes no successful request for 30 s, pis stops the agent, waits
 until reset + 5 min (Ctrl-C cancels) and restarts it with --continue and a fixed notice. It also
