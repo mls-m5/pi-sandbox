@@ -7,7 +7,7 @@ export const HINTS = {
   extensions:
     'Pi install sources baked into the image, e.g. npm:pi-web-access@0.40.0. Use [] to disable defaults. Changes rebuild the image; no source paths or -e flags are needed.',
   updates:
-    'Opt in once with pis --updates on (or all to include exact npm pins). Only tested Pi patch/npm image updates activate on later launches. Off freezes the current managed release; rollback disables automatic updates.',
+    'Opt in once with pis --updates on (or all to include exact npm pins, or latest to also follow Pi minor releases). Only tested Pi patch/npm image updates activate on later launches. Off freezes the current managed release; rollback disables automatic updates.',
   network:
     'Optional message network: give projects the same network name (see examples.network). Running terminal Pi sessions receive messages automatically unless networkPush is false. Incoming messages can use model tokens; an idle Claude with queued messages is restarted unless networkWake is false. Delete network for no messaging. See docs/network.md.',
   image:
@@ -281,6 +281,12 @@ export const PROJECT_SCHEMA = {
           default: false,
           description:
             'Explicit consent to follow compatible updates of exact image npm pins without rewriting their declared sources.',
+        },
+        piMinor: {
+          type: 'boolean',
+          default: false,
+          description:
+            'Also follow new Pi minor releases of the same major (e.g. 1.10 -> 1.11), not only patches; set by pis --updates latest. Same 7-day minimum age, separate build and probe, activation at a later launch.',
         },
       },
     },

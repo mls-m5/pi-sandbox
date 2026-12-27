@@ -8,6 +8,8 @@ A first implementation is available. It builds/tests an exact release separately
 pis --updates all       # Pi patches + compatible updates of image npm plugins, including exact pins
 # Or preserve exact plugin pins:
 pis --updates on
+# Or follow new Pi minor releases too (1.10 -> 1.11), each at least 7 days old:
+pis --updates latest
 
 pis --updates status
 pis --updates check     # Optional: prepare now in the foreground; may download/build an image
@@ -22,7 +24,8 @@ Equivalent project configuration:
 ```json
 "updates": {
   "enabled": true,
-  "includePinnedExtensions": true
+  "includePinnedExtensions": true,
+  "piMinor": true
 }
 ```
 
@@ -33,7 +36,7 @@ Missing policy fields complete to `false`. `extensions: []` stays empty. Existin
 ## What happens automatically
 
 - Launches that reach image readiness, and their exits, schedule detached host maintenance. Enabling `on`/`all` also schedules it. Checks are throttled to once per day per configuration/policy, including failures; no persistent daemon or system timer is installed. If there is no launch/enable/exit event, a dormant project is not checked. A short session may finish before its candidate is ready; activation then waits for another launch.
-- Pi follows **patches of the wrapper's pinned minor line** (currently 1.5.x). Opted-in stable plugin pins follow the same major when >=1, or the same minor when 0.x. Stable unversioned/dist-tag sources are resolved to exact versions; an established moving release is not automatically downgraded while policy is unchanged. Explicitly revoking pin movement can select the original declared pins again. A first unversioned/tag resolution has no recorded installed version to anchor, so it starts from that tag's stable line. Moving releases must be at least **7 days old** (a supply-chain cooldown: a compromised release is usually noticed and pulled within days; this is not proof of safety); prerelease-only sources remain manual. This is a conservative channel rule, not a security or compatibility proof.
+- Pi follows **patches of the wrapper's pinned minor line** (currently 1.10.x). With `piMinor` (`pis --updates latest`, which also sets `includePinnedExtensions`) it follows the newest mature release of the same **major** (1.x), never a major upgrade; the 7-day age, separate build, network-free probe and later-launch activation are unchanged. Minor releases can change extension APIs; the probe covers pis's own tools, the proxy and plugin loading, not every plugin feature. Setting `piMinor` back to `false` makes a newer-minor active release invalid for that policy, so launches fall back to the declared image (no automatic downgrade build of the old line beyond the normal checks). Opted-in stable plugin pins follow the same major when >=1, or the same minor when 0.x. Stable unversioned/dist-tag sources are resolved to exact versions; an established moving release is not automatically downgraded while policy is unchanged. Explicitly revoking pin movement can select the original declared pins again. A first unversioned/tag resolution has no recorded installed version to anchor, so it starts from that tag's stable line. Moving releases must be at least **7 days old** (a supply-chain cooldown: a compromised release is usually noticed and pulled within days; this is not proof of safety); prerelease-only sources remain manual. This is a conservative channel rule, not a security or compatibility proof.
 - Metadata comes only from the fixed public npm registry over HTTPS, with no redirects and bounded response/time/package counts (up to 99 image plugins). Credentialed/custom registry URLs, Git sources and arbitrary host commands are not accepted. Remote tarball URLs and arbitrary metadata fields are never copied into host release state.
 - Builds use a unique private `update-build-*` context containing only generated recipes/helper code and exact public package locks. No project source, writable agent state, host auth, SSH agent or engine socket is mounted. Existing trusted custom image instructions still run **inside the build**; builds need apt/npm networking and are not an outbound/LAN firewall. Host proxy environment variables are not injected into the build.
 - The build packs each exact top-level release with scripts disabled, verifies the tarball's SHA-512 against the resolved lock, seals it under a unique filename, then installs it with `--ignore-scripts`. Scoped/unscoped npm filename collisions cannot replace an already verified tarball. Managed builds include a unique release ID so even rebuilding an identical top-level version set cannot overwrite a retained image tag. Transitive npm dependencies, apt repositories and moving dependencies in custom `RUN` recipes are **not fully locked**; builds are not bit-for-bit reproducible.

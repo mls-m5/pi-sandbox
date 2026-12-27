@@ -28,10 +28,12 @@ export function compareVersions(a, b) {
   for (let i = 0; i < 3; i++) if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
   return 0;
 }
-function compatible(version, anchor, pi = false) {
+// pi: Pi on the source minor line (patches only). piMinor (updates.piMinor): Pi follows
+// minor releases of the same major. Plugins: same major, or same minor for 0.x.
+function compatible(version, anchor, pi = false, piMinor = false) {
   const a = version.split('.'),
     b = anchor.split('.');
-  return a[0] === b[0] && (!(pi || b[0] === '0') || a[1] === b[1]);
+  return a[0] === b[0] && (!((pi && !piMinor) || b[0] === '0') || a[1] === b[1]);
 }
 export function updateSourceKey(config) {
   return createHash('sha256')
@@ -56,6 +58,8 @@ function policyKey(config) {
       JSON.stringify({
         enabled: config.updates.enabled,
         includePinnedExtensions: config.updates.includePinnedExtensions,
+        // Only when set, so existing policy keys (and their daily throttle) are unchanged.
+        ...(config.updates.piMinor ? { piMinor: true } : {}),
       }),
     )
     .digest('hex');
@@ -258,9 +262,11 @@ export function managedPlan(config, release) {
     'Managed release cannot add or replace plugins.',
   );
   assert(
-    compatible(release.piVersion, PI_VERSION, true) &&
+    compatible(release.piVersion, PI_VERSION, true, config.updates?.piMinor === true) &&
       compareVersions(release.piVersion, PI_VERSION) >= 0,
-    'Managed Pi release must stay on the source-pinned minor line.',
+    config.updates?.piMinor
+      ? 'Managed Pi release must stay on the source-pinned major line.'
+      : 'Managed Pi release must stay on the source-pinned minor line.',
   );
   const plan = imagePlan(
     { ...config, extensions: release.extensions },
@@ -317,14 +323,14 @@ function artifact(metadata, name, version) {
   // Tarball URLs and arbitrary registry fields are never persisted or executed.
   return { name, version, integrity: info.dist.integrity };
 }
-function newest(metadata, name, anchor, now, pi = false, tag = 'latest') {
+function newest(metadata, name, anchor, now, pi = false, tag = 'latest', piMinor = false) {
   const ceiling = metadata?.['dist-tags']?.[tag];
   assert(VERSION.test(ceiling) && VERSION.test(anchor), 'Only stable version tags are supported.');
   const versions = Object.keys(metadata.versions || {})
     .filter(
       (version) =>
         VERSION.test(version) &&
-        compatible(version, anchor, pi) &&
+        compatible(version, anchor, pi, piMinor) &&
         compareVersions(version, anchor) >= 0 &&
         compareVersions(version, ceiling) <= 0 &&
         !metadata.versions[version].deprecated &&
@@ -345,7 +351,15 @@ export async function resolveUpdateRelease(
   // Declared plugin names are unique; do not retain every large packument in RAM.
   const get = metadata;
   const anchor = state.candidate?.policyKey === policyKey(config) ? state.candidate : state.active;
-  const pi = newest(await get(PI_PACKAGE), PI_PACKAGE, anchor.piVersion, now, true);
+  const pi = newest(
+    await get(PI_PACKAGE),
+    PI_PACKAGE,
+    anchor.piVersion,
+    now,
+    true,
+    'latest',
+    config.updates.piMinor === true,
+  );
   const current = extensionManifest(anchor.extensions);
   const packages = [pi];
   for (const entry of extensionManifest(config.extensions)) {
@@ -647,10 +661,10 @@ export async function updatesAction(
   { runPodman = updatePodman, prepare = prepareUpdates } = {},
 ) {
   assert(
-    ['on', 'all', 'off', 'status', 'check', 'rollback'].includes(action),
-    'Use --updates on|all|off|status|check|rollback.',
+    ['on', 'all', 'latest', 'off', 'status', 'check', 'rollback'].includes(action),
+    'Use --updates on|all|latest|off|status|check|rollback.',
   );
-  if (['on', 'all', 'check'].includes(action))
+  if (['on', 'all', 'latest', 'check'].includes(action))
     assert(
       config.agent === 'pi',
       'Managed updates currently support Pi projects only, not Claude Code.',
@@ -667,7 +681,8 @@ export async function updatesAction(
     const current = store.load(config.id, false),
       edited = structuredClone(current);
     edited.updates.enabled = action !== 'off';
-    if (action === 'all') edited.updates.includePinnedExtensions = true;
+    if (action === 'all' || action === 'latest') edited.updates.includePinnedExtensions = true;
+    if (action === 'latest') edited.updates.piMinor = true;
     await store.save(edited, current);
     return {
       policy: edited.updates,

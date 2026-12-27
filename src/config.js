@@ -163,7 +163,11 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
   if (config.$schema !== undefined)
     assert(config.$schema === SCHEMA_REFERENCE, `Use ${SCHEMA_REFERENCE} for $schema.`);
   extensionManifest(config.extensions);
-  object(config.updates, ['enabled', 'includePinnedExtensions'], 'updates');
+  object(config.updates, ['enabled', 'includePinnedExtensions', 'piMinor'], 'updates');
+  assert(
+    config.updates.piMinor === undefined || typeof config.updates.piMinor === 'boolean',
+    'updates.piMinor must be true or false.',
+  );
   assert(
     typeof config.updates.enabled === 'boolean' &&
       typeof config.updates.includePinnedExtensions === 'boolean',

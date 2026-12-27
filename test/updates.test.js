@@ -11,7 +11,7 @@ import { imagePlan, PI_VERSION } from '../src/container.js';
 import { parse } from '../src/cli.js';
 import { writeJson, withLock } from '../src/util.js';
 import { pruneCandidates } from '../src/prune.js';
-import { compareVersions, registryMetadata, resolveUpdateRelease, prepareUpdates, readUpdateState, selectUpdateImage, updatesAction, scheduleUpdates, protectedUpdateImages } from '../src/updates.js';
+import { compareVersions, managedPlan, registryMetadata, resolveUpdateRelease, prepareUpdates, readUpdateState, selectUpdateImage, updatesAction, scheduleUpdates, protectedUpdateImages } from '../src/updates.js';
 import { verifyPackedArtifact, installRelease } from '../src/runtime/verified-install.mjs';
 import { runUpdateProbe } from '../src/runtime/update-probe.mjs';
 import { backupPiState } from '../src/update-backup.js';
@@ -73,7 +73,7 @@ test('updates policy is opt-in and CLI rejects arbitrary actions/mixed session o
   const config = defaults('abc12', '/work/project');
   assert.deepEqual(config.updates, { enabled: false, includePinnedExtensions: false });
   assert.deepEqual(completeConfig({}).updates, config.updates);
-  for (const action of ['on', 'all', 'off', 'status', 'check', 'rollback']) assert.equal(parse(['--updates', action]).target, action);
+  for (const action of ['on', 'all', 'latest', 'off', 'status', 'check', 'rollback']) assert.equal(parse(['--updates', action]).target, action);
   for (const args of [['--updates', 'rm'], ['--updates'], ['--updates', 'on', '--fresh'], ['--updates', 'on', '--bash'], ['--updates', 'on', '--', 'task'], ['--updates', 'on', '--dry-run']]) assert.throws(() => parse(args));
   for (const updates of [null, { enabled: 'yes' }, { enabled: true, includePinnedExtensions: false, command: 'rm' }]) assert.throws(() => validate(completeConfig({ ...config, updates }), { paths: false }));
   assert.equal(compareVersions('1.5.10', '1.5.2'), 1);
@@ -106,6 +106,24 @@ test('resolution keeps exact pins unless opted in, ages releases, blocks Pi mino
   const moving = { ...config, extensions: ['npm:pi-web-access'] };
   const resolved = await resolveUpdateRelease(moving, { active: { piVersion: PI_VERSION, extensions: moving.extensions } }, { metadata, now });
   assert.deepEqual(resolved.extensions, ['npm:pi-web-access@0.41.0']);
+});
+
+test('updates latest: Pi also follows mature minor releases of its major (never a major or a too-young release)', async t => {
+  const { store, config } = await fixture(t);
+  const state = { active: { piVersion: PI_VERSION, extensions: config.extensions } };
+  const latest = { ...config, updates: { enabled: true, includePinnedExtensions: true, piMinor: true } };
+  const resolved = await resolveUpdateRelease(latest, state, { metadata, now });
+  assert.equal(resolved.piVersion, PI_MINOR, 'minor followed, major blocked');
+  assert.deepEqual(resolved.extensions, ['npm:pi-web-access@0.40.1']);
+  const young = async name => name === piName ? packument(name, [PI_VERSION, PI_MINOR], PI_MINOR, [PI_MINOR]) : packument(name, ['0.40.0']);
+  assert.equal((await resolveUpdateRelease(latest, state, { metadata: young, now })).piVersion, PI_VERSION, 'a 6-day-old minor waits');
+  const release = { ...resolved, imageId: '0'.repeat(64) };
+  assert.equal(managedPlan(latest, release).image, resolved.image);
+  assert.throws(() => managedPlan(config, release), /minor line/, 'turning piMinor off falls back to the declared image');
+  await updatesAction(store, store.load(config.id), 'latest');
+  assert.deepEqual(store.load(config.id).updates, { enabled: true, includePinnedExtensions: true, piMinor: true });
+  await updatesAction(store, store.load(config.id), 'off');
+  assert.equal(store.load(config.id).updates.enabled, false);
 });
 
 test('candidate installation uses verified top-level tarballs, immutable versions and no scripts', async t => {

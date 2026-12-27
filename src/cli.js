@@ -98,7 +98,7 @@ Usage:
   pis [--project ID_OR_NAME] --edit | --check | --show | --build | --rebuild
   pis [--project ID_OR_NAME] --rebuild-defaults
   pis [--project ID_OR_NAME] --extensions-list
-  pis [--project ID_OR_NAME] --updates on|all|off|status|check|rollback
+  pis [--project ID_OR_NAME] --updates on|all|latest|off|status|check|rollback
   pis --doctor
   pis --prune [--dry-run]           # old pis images only; no project data
   pis [--project ID_OR_NAME] --unlock [--dry-run] # recover only proven stale locks
@@ -159,6 +159,7 @@ Live/unknown owners and project containers are never force-stopped or unlocked.
 --updates on enables daily background Pi patch/unpinned npm image checks
 (and retains any prior 'all' pin-movement choice);
 --updates all also opts exact npm pins into compatible updates. No sources are rewritten.
+--updates latest is all plus new Pi minor releases (1.10 -> 1.11), each at least 7 days old.
 Checked candidates activate only on later launches. Off freezes the active release.
 Check prepares a candidate now (may build); rollback switches images and disables updates.
 Git/state-installed plugins and Claude updates are not managed. PIS_AUTO_UPDATE=0
@@ -375,8 +376,8 @@ export function parse(argv) {
   options.mode = mode || 'pi';
   assert(
     action !== 'updates' ||
-      ['on', 'all', 'off', 'status', 'check', 'rollback'].includes(options.target),
-    'Use --updates on|all|off|status|check|rollback.',
+      ['on', 'all', 'latest', 'off', 'status', 'check', 'rollback'].includes(options.target),
+    'Use --updates on|all|latest|off|status|check|rollback.',
   );
   if (options.codexAccount !== undefined) {
     codexAccountName(options.codexAccount);
