@@ -20,6 +20,7 @@ import {
   claudeHasSession,
   claudeNeedsLogin,
   prepareClaudeSettings,
+  seedSlotOnboarding,
   hasLegacyClaudeCredential,
   purgeLegacyClaudeCredentials,
   prepareClaudeProxy,
@@ -765,6 +766,8 @@ async function launchOnce(store, config, options) {
             disableAttribution: config.claudeDisableAttribution !== false,
             slot,
           });
+          if (slot && seedSlotOnboarding(store, config.id, slot, config.root))
+            progress('Claude first-run choices (onboarding, theme, folder trust) taken from the main agent.');
           if (!slot && hasLegacyClaudeCredential(store, config.id)) {
             if (claudeToken) {
               // A stale login inside the sandbox can override the proxy placeholder and fail with

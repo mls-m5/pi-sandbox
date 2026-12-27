@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -507,4 +508,34 @@ test('login asks before saving a suspiciously short (possibly cut-off) token and
   const accepted = await attempt('y');
   await accepted.pending;
   assert.equal(readClaudeToken(store), short);
+});
+
+test('a new Claude slot takes only onboarding, theme and folder trust from the main agent', async t => {
+  const { seedSlotOnboarding, claudeState } = await import('../src/claude-code.js');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pis-claude-seed-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const store = new Store(path.join(home, 'store'));
+  const root = path.join(home, 'project'); fs.mkdirSync(root);
+  const config = await store.register(root);
+  fs.mkdirSync(path.join(store.projectDir(config.id), 'slots'), { mode: 0o700 });
+  fs.mkdirSync(store.agentDir(config.id, 'claude-1'), { mode: 0o700 });
+  const mainFile = path.join(claudeState(store, config.id).config, '.claude.json');
+  const slotFile = path.join(claudeState(store, config.id, 'claude-1').config, '.claude.json');
+  assert.equal(seedSlotOnboarding(store, config.id, 'claude-1', root), false, 'nothing to copy before the main agent has onboarded');
+  fs.writeFileSync(mainFile, JSON.stringify({ hasCompletedOnboarding: true, lastOnboardingVersion: '2.1.328', theme: 'dark', userID: 'secret-id', oauthAccount: { email: 'a@b' }, projects: { [root]: { hasTrustDialogAccepted: true, history: ['x'] }, '/other': { hasTrustDialogAccepted: true } } }), { mode: 0o600 });
+  assert.equal(seedSlotOnboarding(store, config.id, 'claude-1', root), true);
+  const seeded = JSON.parse(fs.readFileSync(slotFile, 'utf8'));
+  assert.deepEqual(seeded, { hasCompletedOnboarding: true, lastOnboardingVersion: '2.1.328', theme: 'dark', projects: { [root]: { hasTrustDialogAccepted: true } } });
+  assert.equal(fs.statSync(slotFile).mode & 0o777, 0o600);
+  assert.equal(seedSlotOnboarding(store, config.id, 'claude-1', root), false, 'an onboarded slot is left alone');
+  assert.equal(seedSlotOnboarding(store, config.id, undefined, root), false, 'never for the main agent');
+  // Untrusted folder: onboarding is copied, trust is not.
+  fs.mkdirSync(store.agentDir(config.id, 'claude-2'), { mode: 0o700 });
+  fs.writeFileSync(mainFile, JSON.stringify({ hasCompletedOnboarding: true }), { mode: 0o600 });
+  assert.equal(seedSlotOnboarding(store, config.id, 'claude-2', root), true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(claudeState(store, config.id, 'claude-2').config, '.claude.json'), 'utf8')), { hasCompletedOnboarding: true });
+  // A symlinked main file is not followed.
+  fs.mkdirSync(store.agentDir(config.id, 'claude-3'), { mode: 0o700 });
+  fs.rmSync(mainFile); fs.symlinkSync('/etc/hostname', mainFile);
+  assert.equal(seedSlotOnboarding(store, config.id, 'claude-3', root), false);
 });

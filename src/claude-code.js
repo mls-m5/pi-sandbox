@@ -62,6 +62,65 @@ export function claudeState(store, id, slot) {
   return { home, config, legacyCredential: path.join(config, '.credentials.json') };
 }
 
+/** A small private JSON object file, read without following links; undefined when absent. */
+function readPrivateJson(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    assert(
+      stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid() && stat.size <= 4 * 1024 * 1024,
+      'unsafe',
+    );
+    const value = JSON.parse(fs.readFileSync(fd, 'utf8'));
+    assert(value !== null && typeof value === 'object' && !Array.isArray(value), 'unsafe');
+    return value;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * A slot has its own empty Claude home, so Claude Code would show its first-run screens (theme,
+ * notes, folder trust), which nobody sees in a background session. Carry over only what the user
+ * already chose in the main agent's home: onboarding done, the theme, and trust for this project
+ * folder (only when the main agent trusted it). Nothing else is copied.
+ */
+export function seedSlotOnboarding(store, id, slot, root) {
+  if (!slot) return false;
+  const slotFile = path.join(claudeState(store, id, slot).config, '.claude.json');
+  let current, main;
+  try {
+    current = readPrivateJson(slotFile);
+    main = readPrivateJson(path.join(store.projectDir(id), 'claude-state', '.claude', '.claude.json'));
+  } catch {
+    return false; // unsafe or invalid files are left alone; Claude then asks as usual
+  }
+  if (!main?.hasCompletedOnboarding || current?.hasCompletedOnboarding) return false;
+  const trusted = main.projects?.[root]?.hasTrustDialogAccepted === true;
+  const seeded = {
+    ...current,
+    hasCompletedOnboarding: true,
+    ...(typeof main.lastOnboardingVersion === 'string' ? { lastOnboardingVersion: main.lastOnboardingVersion } : {}),
+    ...(typeof main.theme === 'string' && main.theme.length <= 64 ? { theme: main.theme } : {}),
+    ...(trusted
+      ? {
+          projects: {
+            ...current?.projects,
+            [root]: { ...current?.projects?.[root], hasTrustDialogAccepted: true },
+          },
+        }
+      : {}),
+  };
+  atomicWrite(slotFile, `${JSON.stringify(seeded, null, 2)}\n`);
+  return true;
+}
+
 /** Refresh pis attribution defaults under the project lock, preserving other settings. */
 export function prepareClaudeSettings(store, id, { disableAttribution = true, slot } = {}) {
   const state = claudeState(store, id, slot);
