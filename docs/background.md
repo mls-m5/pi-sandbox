@@ -33,8 +33,9 @@ pis --down                  # stop all agents of the project (slots first, then 
 - `pis --up` while the main agent already runs (in a terminal or session) only starts the missing slots, tied to that main agent.
 - Stopping means SIGTERM to the agent's `pis` process, found through its own lock (`project.lock` or `slots/NAME/agent.lock`, with pid and start time), which stops its container normally. `--down` waits up to 20 s per round.
 - Approval questions (Git push, apt packages, publish) appear in **that agent's session**; attach to answer them. A background agent waits there until you do.
+- A slot that cannot start (a missing dtach/tmux, a failing session start, a failed build of the other agent type's image) is reported and recorded; the main agent and the other slots start anyway.
 - If a background agent fails to start, its message is kept (`$XDG_RUNTIME_DIR/pis-sessions/NAME.error`) and shown by `pis --ps` and `pis --attach`.
-- Sessions are named `pis-<project id>-<agent>`; dtach sockets live in `$XDG_RUNTIME_DIR/pis-sessions` (private, 0700). Sessions inherit your host environment (SSH agent etc.), as a terminal would; nothing about them enters the container.
+- Sessions are named `pis-<project id>-<agent>`; dtach sockets live in `$XDG_RUNTIME_DIR/pis-sessions` (private, 0700; without `XDG_RUNTIME_DIR`, `/tmp/pis-UID/pis-sessions`, refused unless both folders are real folders owned by you). Sessions inherit your host environment (SSH agent etc.), as a terminal would; nothing about them enters the container.
 - With dtach, output that arrived while detached is not replayed into your scrollback; the agent redraws its screen on attach (`-r winch`).
 
 ## Verification

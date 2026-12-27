@@ -185,6 +185,25 @@ test('backends, stop and the slot watchdog', async t => {
   clearInterval(timer);
   assert.deepEqual(kills.filter(([, signal]) => signal === 'SIGTERM'), [[process.pid, 'SIGTERM']]);
   assert.equal(followMainAgent({}), undefined);
+  // EPERM (the pid belongs to another user now) and a changed start time both count as gone.
+  for (const [kill, identity] of [
+    [(pid, signal) => { if (signal === 0) throw Object.assign(new Error('perm'), { code: 'EPERM' }); kills.push([pid, signal]); }, () => ({})],
+    [(pid, signal) => { if (signal !== 0) kills.push([pid, signal]); }, () => ({ startTime: '2' })],
+  ]) {
+    kills.length = 0;
+    const watch = followMainAgent({ PIS_FOLLOW_PID: '4242', PIS_FOLLOW_START: '1' }, { intervalMs: 10, kill, identity });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    clearInterval(watch);
+    assert.deepEqual(kills, [[process.pid, 'SIGTERM']]);
+  }
+  // One slot that cannot start does not stop the others; a missing backend only warns.
+  const notes = [];
+  const flaky = { exists: async () => false, start: async name => { if (name.endsWith('bad')) throw new Error('boom'); } };
+  const ok = [];
+  assert.deepEqual(await startAgents(store, { ...config, slots: { bad: {}, web: {} } }, [{ name: 'bad' }, { name: 'web' }], { backend: flaky, notify: m => notes.push(m), onStarted: n => ok.push(n) }), ['web']);
+  assert.deepEqual(ok, ['web']);
+  assert.match(notes.join('\n'), /could not start bad in the background: boom/);
+  assert.deepEqual(await startAgents(store, { ...config, sessions: 'tmux' }, [{ name: 'web' }], { notify: m => notes.push(m) }).catch(e => e.message), process.env.PATH.split(':').some(d => fs.existsSync(path.join(d, 'tmux'))) ? ['web'] : []);
 });
 
 test('matmux backend: detached start through env, names list, attach by name', async t => {

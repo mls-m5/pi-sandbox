@@ -124,6 +124,9 @@ test('updates latest: Pi also follows mature minor releases of its major (never 
   assert.deepEqual(store.load(config.id).updates, { enabled: true, includePinnedExtensions: true, piMinor: true });
   await updatesAction(store, store.load(config.id), 'off');
   assert.equal(store.load(config.id).updates.enabled, false);
+  assert.equal(store.load(config.id).updates.piMinor, true, 'off keeps the choice');
+  await updatesAction(store, store.load(config.id), 'all');
+  assert.equal(store.load(config.id).updates.piMinor, undefined, 'all/on go back to patches only');
 });
 
 test('candidate installation uses verified top-level tarballs, immutable versions and no scripts', async t => {

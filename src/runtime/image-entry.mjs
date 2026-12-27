@@ -218,7 +218,11 @@ export function startupProgress(
 export function prepareSlotWorktree(env = process.env, git = runGit, log = (text) => console.error(text)) {
   const { PIS_SLOT_REPO: repo, PIS_SLOT_WORKTREE: dir, PIS_SLOT_BRANCH: branch } = env;
   if (!repo || !dir || !branch) return 'none';
-  if (fs.existsSync(path.join(dir, '.git'))) return 'exists';
+  if (fs.existsSync(path.join(dir, '.git'))) {
+    if (git(['-C', dir, 'rev-parse', '--git-dir']) === 0) return 'exists';
+    log(`pis: ${dir} has a .git file but is not a working Git worktree; fix or remove it (the slot works there as is).`);
+    return 'broken';
+  }
   let entries = [];
   try {
     entries = fs.readdirSync(dir);
@@ -227,7 +231,10 @@ export function prepareSlotWorktree(env = process.env, git = runGit, log = (text
     log(`pis: ${dir} is not empty and not a Git worktree; left alone (the slot works there as is).`);
     return 'skipped';
   }
-  git(['-C', repo, 'worktree', 'prune']);
+  // Never a global `git worktree prune`: this container cannot see the user's other worktrees
+  // (outside the project, or in other agents' homes) and would drop their registrations.
+  // Remove only a stale registration of exactly this folder.
+  forgetStaleRegistration(repo, dir);
   const branchExists = git(['-C', repo, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]) === 0;
   const added =
     git(['-C', repo, 'worktree', 'add', ...(branchExists ? [dir, branch] : ['-b', branch, dir])]) === 0;
@@ -246,6 +253,23 @@ export function prepareSlotWorktree(env = process.env, git = runGit, log = (text
   } catch {}
   log(`pis: created worktree ${dir} on branch ${branch}${branchExists ? '' : ' (new, from the current HEAD)'}.`);
   return 'created';
+}
+
+function forgetStaleRegistration(repo, dir) {
+  const admin = path.join(repo, '.git', 'worktrees');
+  let names = [];
+  try {
+    names = fs.readdirSync(admin);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    try {
+      const gitdir = fs.readFileSync(path.join(admin, name, 'gitdir'), 'utf8').trim();
+      if (gitdir === path.join(dir, '.git') && !fs.existsSync(gitdir))
+        fs.rmSync(path.join(admin, name), { recursive: true, force: true });
+    } catch {}
+  }
 }
 
 function runGit(args) {

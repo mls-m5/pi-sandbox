@@ -604,6 +604,19 @@ export async function selectUpdateImage(
 ) {
   if (config.agent !== 'pi') return undefined;
   let state;
+  // A slot holds its own agent lock here. It waits until the update lock is free (the main agent
+  // may be activating), then reads the release; an activation that starts after that sees this
+  // slot running (the recheck under the update lock) and waits.
+  if (!activate)
+    for (let tries = 0; tries < 150; tries++) {
+      try {
+        await withLock(updateLock(store, config.id), async () => {});
+        break;
+      } catch (error) {
+        if (error.code !== 'PIS_LOCKED') break;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
   try {
     state = readUpdateState(store, config.id);
   } catch {
@@ -662,6 +675,16 @@ export async function selectUpdateImage(
           (await exists(runPodman, plan.image)) === candidate.imageId,
           'Candidate tag changed.',
         );
+        // Again under the update lock: a slot that took its own lock since the first check
+        // runs on the current release, so do not switch now. A slot that starts later waits
+        // for this lock before it reads the release (see below), so both switch together.
+        const busyNow = slotsRunning();
+        if (busyNow.length) {
+          notify(
+            `pis: checked Pi ${candidate.piVersion} waits: agent slot ${busyNow.join(', ')} started meanwhile.`,
+          );
+          return;
+        }
         await store.lock(async () => {
           const latest = store.load(config.id, false);
           assert(
@@ -728,7 +751,9 @@ export async function updatesAction(
       edited = structuredClone(current);
     edited.updates.enabled = action !== 'off';
     if (action === 'all' || action === 'latest') edited.updates.includePinnedExtensions = true;
+    // latest follows Pi minor releases; on/all go back to patches only (off keeps the choice).
     if (action === 'latest') edited.updates.piMinor = true;
+    else if (action !== 'off') delete edited.updates.piMinor;
     await store.save(edited, current);
     return {
       policy: edited.updates,

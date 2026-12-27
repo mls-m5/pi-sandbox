@@ -518,11 +518,45 @@ export function projectMounts(root, write, label = '') {
   const git = path.join(root, '.git');
   if (fs.existsSync(git) && fs.lstatSync(git).isDirectory())
     mounts.push('--volume', `${git}:${git}:rw${label}`);
+  // Other agents can write the project folder: a write folder (or a component of it) swapped
+  // for a symlink would mount whatever it points to. Checked here, right before podman run.
   for (const folder of write) {
-    const target = path.join(root, folder);
+    const target = projectFolder(root, folder, { create: true });
     mounts.push('--volume', `${target}:${target}:rw${label}`);
   }
   return mounts;
+}
+
+/**
+ * ROOT/RELATIVE as a real folder inside the project: every component must be a directory and
+ * none a symlink (no component may lead outside). create: make missing components (one at a
+ * time, never through a link). Returns the absolute path.
+ */
+export function projectFolder(root, relative, { create = false } = {}) {
+  const base = fs.realpathSync(root);
+  const parts = path.posix.normalize(relative).split('/').filter((part) => part && part !== '.');
+  assert(parts.length && !parts.includes('..'), `Invalid project folder ${relative}.`);
+  let dir = base;
+  for (const part of parts) {
+    dir = path.join(dir, part);
+    if (create)
+      try {
+        fs.mkdirSync(dir, { mode: 0o755 });
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+    let stat;
+    try {
+      stat = fs.lstatSync(dir);
+    } catch {
+      throw new Error(`Project folder ${relative} does not exist.`);
+    }
+    assert(
+      stat.isDirectory() && !stat.isSymbolicLink(),
+      `Project folder ${relative} must be a real folder; ${path.relative(base, dir)} is a symlink or file. Nothing was mounted.`,
+    );
+  }
+  return dir;
 }
 
 export const TOOLS_DIR = '/pis/tools';
@@ -551,15 +585,7 @@ export function slotWorktree(config, slot) {
  * configuration are untrusted). The container's entry adds the worktree with Git.
  */
 function prepareSlotWorktree(root, worktree) {
-  for (const dir of [path.join(root, '.worktrees'), worktree.dir]) {
-    try {
-      fs.mkdirSync(dir, { mode: 0o755 });
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-    }
-    const stat = fs.lstatSync(dir);
-    assert(stat.isDirectory() && !stat.isSymbolicLink(), `${dir} must be a folder, not a symlink.`);
-  }
+  projectFolder(root, worktree.relative, { create: true });
 }
 
 /**
@@ -599,7 +625,7 @@ export function slotInstructions(config, slot) {
         ? `You may write only in: ${write.join(', ')} (and .git). The rest of the project is read-only for you.`
         : "Change only files that belong to your task; do not touch or revert other agents' changes.",
       slotWorktree(config, slot)
-        ? `You work in your own Git worktree ${slotWorktree(config, slot).dir} on branch ${slotWorktree(config, slot).branch} (pis created it; you start there). Edit and commit only there. Never commit to, merge into or switch branches of the main working tree: only the main agent merges your branch.`
+        ? `You work in your own Git worktree ${slotWorktree(config, slot).dir} on branch ${slotWorktree(config, slot).branch} (pis sets it up at start and starts you there; if the start messages said it could not, tell the main agent). Edit and commit only there. Never commit to, merge into or switch branches of the main working tree: only the main agent merges your branch.`
         : 'For commits, use your own git worktree and branch inside a folder you may write. Never commit to, merge into or switch branches of the main working tree: only the main agent merges your work.',
       `You can message only the main agent ("${main}") with send_message. Send it a short note when your work is ready to merge or when you need something (for example an apt package); do not chat.`,
       'You cannot push or request host actions (packages, pushes, publishing): the main agent merges your branch and pushes.',
@@ -667,7 +693,7 @@ async function launchOnce(store, config, options) {
             'Agent slots do not support --wait-codex, --auto-wait-codex or build commands.',
           );
           for (const folder of slotConfig.write || [])
-            fs.mkdirSync(path.join(config.root, folder), { recursive: true });
+            projectFolder(config.root, folder, { create: true });
           const worktree = slotWorktree(config, slot);
           if (worktree) {
             prepareSlotWorktree(config.root, worktree);

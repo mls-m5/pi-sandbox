@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { assert, privateDir, processIdentity, run } from './util.js';
+import { assert, processIdentity, run } from './util.js';
 import { inspectLock } from './locks.js';
 import { RESERVED_SLOTS, SLOT_PATTERN } from './config.js';
 
@@ -56,12 +56,26 @@ export function sessionName(config, agent = 'main') {
   return `pis-${config.id}-${agent}`;
 }
 
-function sessionDir() {
-  const base = process.env.XDG_RUNTIME_DIR || path.join(os.tmpdir(), `pis-${process.getuid()}`);
-  privateDir(base);
-  const dir = path.join(base, 'pis-sessions');
-  privateDir(dir);
+/** A private folder: created 0700, and refused when it is a symlink or not ours. */
+function ownPrivateDir(dir) {
+  try {
+    fs.mkdirSync(dir, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  const stat = fs.lstatSync(dir);
+  assert(
+    stat.isDirectory() && !stat.isSymbolicLink() && stat.uid === process.getuid(),
+    `${dir} must be your own folder, not a symlink.`,
+  );
+  fs.chmodSync(dir, 0o700);
   return dir;
+}
+
+function sessionDir() {
+  // /tmp is shared: the fallback folder must be ours (someone else could have created it).
+  const base = process.env.XDG_RUNTIME_DIR || ownPrivateDir(path.join(os.tmpdir(), `pis-${process.getuid()}`));
+  return ownPrivateDir(path.join(base, 'pis-sessions'));
 }
 
 function findProgram(name, env = process.env) {
@@ -244,24 +258,41 @@ export async function startAgents(
   store,
   config,
   list,
-  { backend = sessionBackend(config.sessions), follow, notify = console.error } = {},
+  { backend, follow, notify = console.error, onStarted = () => {} } = {},
 ) {
   const started = [];
+  const failed = [];
+  try {
+    backend ||= sessionBackend(config.sessions);
+  } catch (error) {
+    notify(`pis: cannot start ${list.map(({ name }) => name).join(', ')} in the background: ${error.message}`);
+    return started;
+  }
   for (const { name, agentType, agents } of list) {
-    if (runningPid(store, config, name)) continue;
-    const session = sessionName(config, name);
-    if (await backend.exists(session)) continue; // starting, or showing an error until attached
-    fs.rmSync(errorFile(session), { force: true });
-    const env = { ...process.env, PIS_SESSION: session };
-    if (follow) {
-      env.PIS_FOLLOW_PID = String(follow.pid);
-      if (follow.startTime) env.PIS_FOLLOW_START = follow.startTime;
+    // One agent that cannot start never stops the others (or the main agent).
+    try {
+      if (runningPid(store, config, name)) continue;
+      const session = sessionName(config, name);
+      if (await backend.exists(session)) continue; // already starting in a session
+      fs.rmSync(errorFile(session), { force: true });
+      const env = { ...process.env, PIS_SESSION: session };
+      if (follow) {
+        env.PIS_FOLLOW_PID = String(follow.pid);
+        if (follow.startTime) env.PIS_FOLLOW_START = follow.startTime;
+      }
+      await backend.start(session, agentCommand(config, name, { agentType, agents }), {
+        cwd: config.root,
+        env,
+      });
+      started.push(name);
+      onStarted(name);
+    } catch (error) {
+      failed.push(name);
+      try {
+        recordSessionError(sessionName(config, name), error.message);
+      } catch {}
+      notify(`pis: could not start ${name} in the background: ${error.message}`);
     }
-    await backend.start(session, agentCommand(config, name, { agentType, agents }), {
-      cwd: config.root,
-      env,
-    });
-    started.push(name);
   }
   if (started.length)
     notify(
@@ -294,7 +325,10 @@ export async function stopAgents(store, config, names, { timeoutMs = 20_000 } = 
  * In an autostarted slot: stop this pis (SIGTERM, which stops its container) when the main
  * agent's pis process is gone. Restarts after approvals keep that process, so they do not count.
  */
-export function followMainAgent(env = process.env, { intervalMs = 5000, kill = process.kill } = {}) {
+export function followMainAgent(
+  env = process.env,
+  { intervalMs = 5000, kill = process.kill, identity = processIdentity } = {},
+) {
   const pid = Number(env.PIS_FOLLOW_PID);
   if (!Number.isInteger(pid) || pid <= 1) return undefined;
   const timer = setInterval(() => {
@@ -302,10 +336,11 @@ export function followMainAgent(env = process.env, { intervalMs = 5000, kill = p
     try {
       kill(pid, 0);
       const start = env.PIS_FOLLOW_START;
-      if (start && processIdentity(pid).startTime && processIdentity(pid).startTime !== start)
-        gone = true;
+      const now = start && identity(pid).startTime;
+      if (now && now !== start) gone = true; // the pid now belongs to another process
     } catch (error) {
-      gone = error.code === 'ESRCH';
+      // ESRCH: gone. EPERM: the pid belongs to another user now, so the main agent is gone.
+      gone = error.code === 'ESRCH' || error.code === 'EPERM';
     }
     if (gone) {
       clearInterval(timer);

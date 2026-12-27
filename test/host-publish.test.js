@@ -88,11 +88,20 @@ test('rsync runs on the host with hardened ssh, without following symlinks, and 
   assert.equal(calls[0].cmd, fakeRsync);
   assert.ok(!args.includes('--links') && !args.includes('-a') && !args.includes('--copy-links'), 'symlinks are never sent or followed');
   assert.ok(args.includes('--delete') && args.includes('--protect-args'));
-  assert.deepEqual(args.slice(-3), ['--', `${root}/dist/`, 'deploy@example.com:/var/www/site/']);
+  assert.deepEqual(args.slice(-3), ['--', './', 'deploy@example.com:/var/www/site/']);
+  assert.equal(options.cwd, path.join(root, 'dist'), 'rsync runs from inside the checked folder');
   const ssh = args[args.indexOf('-e') + 1];
   for (const option of ['-F /dev/null', 'BatchMode=yes', 'StrictHostKeyChecking=yes', 'ProxyCommand=none', '-p 2222']) assert.ok(ssh.includes(option), option);
   assert.deepEqual(Object.keys(options.env).filter(key => key !== 'SSH_AUTH_SOCK').sort(), ['HOME', 'PATH']);
   assert.throws(() => preparePublish(config, { target: 'linked' }, { rsync: fakeRsync }), /symlink/);
+  // Swapped for a symlink after the approval (e.g. by a slot): nothing is copied.
+  const late = preparePublish(config, { type: 'publish', target: 'site', reason: 'x' }, { spawnImpl, rsync: fakeRsync });
+  fs.renameSync(path.join(root, 'dist'), path.join(root, 'dist-real'));
+  fs.symlinkSync('/etc', path.join(root, 'dist'));
+  const before = calls.length;
+  await assert.rejects(late.run(), /changed after the approval/);
+  assert.equal(calls.length, before);
+  fs.rmSync(path.join(root, 'dist')); fs.renameSync(path.join(root, 'dist-real'), path.join(root, 'dist'));
   assert.throws(() => preparePublish(config, { target: 'missing' }, { rsync: fakeRsync }), /does not exist/);
   assert.throws(() => preparePublish(config, { target: 'site' }, { rsync: path.join(root, 'no-rsync') }), /rsync/);
   assert.ok(!rsyncArgs('/s', parseSshDestination('ssh://h/x')).includes('--delete'));

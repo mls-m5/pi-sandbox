@@ -203,7 +203,21 @@ export function preparePublish(config, proposal, { spawnImpl = spawn, rsync = RS
   assert(fs.statSync(source).isDirectory(), 'Publish source must be a folder.');
   assert(fs.existsSync(rsync), `Publishing needs rsync on the host (${rsync}) and on the server.`);
   const counts = survey(source);
-  const args = rsyncArgs(source, destination, { deleteExtra: target.delete === true });
+  // rsync runs from inside the folder on "./": after the approval the source is checked again,
+  // because slots may change the project folder while the user reads the dialog.
+  const args = rsyncArgs('.', destination, { deleteExtra: target.delete === true });
+  const recheck = () => {
+    let now;
+    try {
+      now = fs.realpathSync(source);
+    } catch {
+      now = undefined;
+    }
+    assert(
+      now === source && fs.lstatSync(source).isDirectory(),
+      'The publish source changed after the approval (now missing or a symlink); nothing was copied.',
+    );
+  };
   return {
     name: proposal.target,
     reason: proposal.reason,
@@ -212,11 +226,12 @@ export function preparePublish(config, proposal, { spawnImpl = spawn, rsync = RS
     url: target.to,
     deleteExtra: target.delete === true,
     ...counts,
-    run() {
+    async run() {
       const env = { PATH: '/usr/bin:/bin', HOME: os.homedir() };
       if (process.env.SSH_AUTH_SOCK) env.SSH_AUTH_SOCK = process.env.SSH_AUTH_SOCK;
+      recheck();
       return new Promise((resolve, reject) => {
-        const child = spawnImpl(rsync, args, { cwd: root, env, stdio: 'inherit' });
+        const child = spawnImpl(rsync, args, { cwd: source, env, stdio: 'inherit' });
         child.once('error', () => reject(new Error('Cannot start rsync on the host.')));
         child.once('exit', (code) =>
           code === 0

@@ -236,7 +236,9 @@ export function writeLooseRef(gitDir, ref, commit) {
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { mode: 0o755 });
       directory(dir);
     }
-    // No component may have been swapped for a symlink (slots can share .git).
+    // No component may have been swapped for a symlink (slots can share .git). This narrows,
+    // but cannot close, the window before renameSync (Node has no renameat): a racing writer of
+    // .git could still redirect a 41-byte "<hash>\n" file. Content is fixed, never sandbox data.
     const expected = path.join(fs.realpathSync(gitDir), ...parts.slice(0, -1));
     const unmoved = () => assert(fs.realpathSync(dir) === expected, 'moved');
     unmoved();

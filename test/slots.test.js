@@ -234,12 +234,33 @@ test('slot worktrees: created inside the container from HEAD, reused, never over
   assert.equal(prepareSlotWorktree({ ...vars, PIS_SLOT_WORKTREE: other, PIS_SLOT_BRANCH: 'slot/other' }, run, () => {}), 'skipped');
   assert.ok(fs.existsSync(path.join(other, 'keep')));
   assert.equal(prepareSlotWorktree({}, run), 'none');
+  // Another worktree the slot cannot see (outside the project) keeps its registration.
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'pis-outside-wt-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  git(['worktree', 'add', '-q', '-b', 'host-branch', path.join(outside, 'wt')]);
+  const hidden = path.join(outside, 'wt'); fs.renameSync(hidden, `${hidden}-moved`); // invisible, as in a slot container
+  git(['worktree', 'remove', '--force', worktree.dir]); fs.mkdirSync(worktree.dir);
+  assert.equal(prepareSlotWorktree(vars, run, () => {}), 'created');
+  assert.ok(git(['worktree', 'list', '--porcelain']).includes(hidden), 'no global prune');
+  fs.renameSync(`${hidden}-moved`, hidden);
+  // A .git file without a working registration is reported, not trusted.
+  const broken = path.join(root, '.worktrees/broken'); fs.mkdirSync(broken); fs.writeFileSync(path.join(broken, '.git'), 'gitdir: /nonexistent\n');
+  assert.equal(prepareSlotWorktree({ ...vars, PIS_SLOT_WORKTREE: broken, PIS_SLOT_BRANCH: 'slot/broken' }, run, () => {}), 'broken');
 
   // Container arguments: env for the entry, and the worktree stays writable with a write list.
   const store = { projectDir: () => root, agentDir: () => root };
   const full = { ...defaults('abc12', root, 'app'), credentials: { env: [] }, slots: config.slots };
   const args = launchArgs(store, full, ['pi'], { cwd: worktree.dir, image: 'test', slot: 'web', write: ['docs'], worktree }).args.join(' ');
   for (const part of [`PIS_SLOT_WORKTREE=${worktree.dir}`, 'PIS_SLOT_BRANCH=slot/web', `--workdir ${worktree.dir}`, `${worktree.dir}:${worktree.dir}:rw`, `${root}:${root}:ro`]) assert.ok(args.includes(part), part);
+  // A write folder or worktree swapped for a symlink (e.g. by the main agent) is never mounted.
+  const { projectFolder } = await import('../src/container.js');
+  fs.rmSync(path.join(root, 'docs'), { recursive: true, force: true });
+  fs.symlinkSync(os.homedir(), path.join(root, 'docs'));
+  assert.throws(() => launchArgs(store, full, ['pi'], { cwd: worktree.dir, image: 'test', slot: 'web', write: ['docs'], worktree }), /symlink or file. Nothing was mounted/);
+  assert.throws(() => projectFolder(root, 'docs/sub', { create: true }), /symlink/);
+  assert.ok(!fs.existsSync(path.join(os.homedir(), 'sub')) || fs.lstatSync(path.join(root, 'docs')).isSymbolicLink());
+  fs.rmSync(path.join(root, 'docs'));
+  assert.throws(() => projectFolder(root, '../up'), /Invalid project folder/);
   const text = slotInstructions(full, 'web');
   assert.match(text, /own Git worktree .*\.worktrees\/web on branch slot\/web/);
   assert.match(slotInstructions(full), /slot\/NAME/);

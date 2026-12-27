@@ -1108,14 +1108,22 @@ export async function main(argv = process.argv.slice(2)) {
               .filter((agent) => agent !== resolvedConfig.agent),
           ),
         ];
-        for (const agent of types) await ensureImage(store, { ...resolvedConfig, agent });
-        const more = await startAgents(
+        // A failure here (a build, a missing dtach) never stops the main agent from starting.
+        for (const agent of types)
+          try {
+            await ensureImage(store, { ...resolvedConfig, agent });
+          } catch (error) {
+            console.error(`pis: could not build the ${agent} image for the slots: ${error.message}`);
+          }
+        await startAgents(
           store,
           projectConfig,
           autostart.filter(({ name }) => !started.includes(name)),
-          { follow: { pid: process.pid, startTime: processIdentity().startTime } },
+          {
+            follow: { pid: process.pid, startTime: processIdentity().startTime },
+            onStarted: (name) => started.push(name),
+          },
         );
-        started = [...started, ...more];
       }
     : undefined;
   try {
@@ -1197,7 +1205,10 @@ async function backgroundAction(store, config, options) {
       console.log(`The main agent starts in the background${agents.length ? ` and starts ${agents.map(({ name }) => name).join(', ')}` : ''}. Attach with pis --attach (${backend.detachHint}).`);
     } else {
       // The main agent runs (in a terminal or session): add the missing slots, tied to it.
-      const started = await startAgents(store, config, agents, { backend, follow: { pid: mainPid } });
+      const started = await startAgents(store, config, agents, {
+        backend,
+        follow: { pid: mainPid, startTime: processIdentity(mainPid).startTime },
+      });
       console.log(started.length ? `The main agent already runs; started ${started.join(', ')}.` : 'The main agent and its slots already run.');
     }
     return 0;
