@@ -123,3 +123,25 @@ test('editor command parsing supports quotes without executing shell syntax', ()
   assert.deepEqual(splitCommand('vim "$(touch bad)"'), ['vim', '$(touch bad)']);
   assert.throws(() => splitCommand('vim "'), /quoting/);
 });
+
+test('the registry lock waits briefly for another pis instead of failing at once', async t => {
+  const { withLock } = await import('../src/util.js');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pis-registry-wait-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const store = new Store(path.join(home, 'store'));
+  fs.mkdirSync(store.root, { recursive: true, mode: 0o700 });
+  let release;
+  const held = withLock(path.join(store.root, 'registry.lock'), () => new Promise(resolve => { release = resolve; }));
+  setTimeout(() => release(), 150);
+  let runs = 0;
+  assert.equal(await store.lock(async () => { runs++; return 'ok'; }), 'ok');
+  assert.equal(runs, 1);
+  await held;
+  // Still busy after the wait: the usual error. An action that ran is never repeated.
+  const busy = withLock(path.join(store.root, 'registry.lock'), () => new Promise(resolve => { release = resolve; }));
+  await assert.rejects(store.lock(async () => {}, { waitMs: 100 }), /Resource is busy/);
+  release(); await busy;
+  let inner = 0;
+  await assert.rejects(store.lock(async () => { inner++; throw Object.assign(new Error('inner busy'), { code: 'PIS_LOCKED' }); }), /inner busy/);
+  assert.equal(inner, 1);
+});

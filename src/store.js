@@ -25,8 +25,25 @@ export class Store {
   configPath(id) {
     return path.join(this.projectDir(id), 'project.json');
   }
-  lock(action) {
-    return withLock(path.join(this.root, 'registry.lock'), action);
+  /**
+   * The registry lock is held only for short reads/writes. Several pis processes start at once
+   * (a main agent and its autostart slots), so a busy lock is retried for a while instead of
+   * failing at once. A lock that stays busy (e.g. a stale one) still fails with the usual hint.
+   */
+  async lock(action, { waitMs = 15_000 } = {}) {
+    const deadline = Date.now() + waitMs;
+    for (let delay = 20; ; delay = Math.min(delay * 2, 250)) {
+      let started = false; // never retry an action that ran (its own lock errors propagate)
+      try {
+        return await withLock(path.join(this.root, 'registry.lock'), () => {
+          started = true;
+          return action();
+        });
+      } catch (error) {
+        if (started || error.code !== 'PIS_LOCKED' || Date.now() + delay > deadline) throw error;
+        await new Promise((resolve) => setTimeout(resolve, delay + Math.floor(Math.random() * 20)));
+      }
+    }
   }
   /** Home of one agent: the project directory, or slots/<slot> inside it. */
   agentDir(id, slot) {
