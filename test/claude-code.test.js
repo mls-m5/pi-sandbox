@@ -528,6 +528,11 @@ test('a new Claude slot takes only onboarding, theme and folder trust from the m
   assert.deepEqual(seeded, { hasCompletedOnboarding: true, lastOnboardingVersion: '2.1.328', theme: 'dark', projects: { [root]: { hasTrustDialogAccepted: true } } });
   assert.equal(fs.statSync(slotFile).mode & 0o777, 0o600);
   assert.equal(seedSlotOnboarding(store, config.id, 'claude-1', root), false, 'an onboarded slot is left alone');
+  // Its worktree inside the trusted project folder is trusted too, also for an onboarded slot.
+  const worktree = path.join(root, '.worktrees', 'claude-1');
+  assert.equal(seedSlotOnboarding(store, config.id, 'claude-1', root, [worktree, '/elsewhere']), true);
+  const trusted = JSON.parse(fs.readFileSync(slotFile, 'utf8')).projects;
+  assert.deepEqual(Object.keys(trusted).sort(), [root, worktree].sort(), 'never a folder outside the project');
   assert.equal(seedSlotOnboarding(store, config.id, undefined, root), false, 'never for the main agent');
   // Untrusted folder: onboarding is copied, trust is not.
   fs.mkdirSync(store.agentDir(config.id, 'claude-2'), { mode: 0o700 });

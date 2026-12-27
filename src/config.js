@@ -49,7 +49,9 @@ export function validateSlots(slots) {
       SLOT_PATTERN.test(name) && !RESERVED_SLOTS.includes(name),
       `Invalid slot name "${name.slice(0, 40)}": lowercase letters, digits and dashes, max 16, not "main" or "update".`,
     );
-    object(slot, ['role', 'write', 'agent', 'ports'], `slots.${name}`);
+    object(slot, ['role', 'write', 'agent', 'ports', 'worktree'], `slots.${name}`);
+    if (slot.worktree !== undefined)
+      assert(typeof slot.worktree === 'boolean', `slots.${name}.worktree must be true or false.`);
     if (slot.ports !== undefined) parsePorts(slot.ports, `slots.${name}.ports`);
     if (slot.role !== undefined)
       assert(

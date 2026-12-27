@@ -91,32 +91,32 @@ function readPrivateJson(file) {
  * already chose in the main agent's home: onboarding done, the theme, and trust for this project
  * folder (only when the main agent trusted it). Nothing else is copied.
  */
-export function seedSlotOnboarding(store, id, slot, root) {
+export function seedSlotOnboarding(store, id, slot, root, extraPaths = []) {
   if (!slot) return false;
   const slotFile = path.join(claudeState(store, id, slot).config, '.claude.json');
   let current, main;
   try {
-    current = readPrivateJson(slotFile);
+    current = readPrivateJson(slotFile) || {};
     main = readPrivateJson(path.join(store.projectDir(id), 'claude-state', '.claude', '.claude.json'));
   } catch {
     return false; // unsafe or invalid files are left alone; Claude then asks as usual
   }
-  if (!main?.hasCompletedOnboarding || current?.hasCompletedOnboarding) return false;
-  const trusted = main.projects?.[root]?.hasTrustDialogAccepted === true;
-  const seeded = {
-    ...current,
-    hasCompletedOnboarding: true,
-    ...(typeof main.lastOnboardingVersion === 'string' ? { lastOnboardingVersion: main.lastOnboardingVersion } : {}),
-    ...(typeof main.theme === 'string' && main.theme.length <= 64 ? { theme: main.theme } : {}),
-    ...(trusted
-      ? {
-          projects: {
-            ...current?.projects,
-            [root]: { ...current?.projects?.[root], hasTrustDialogAccepted: true },
-          },
-        }
-      : {}),
-  };
+  if (!main?.hasCompletedOnboarding) return false;
+  const seeded = structuredClone(current);
+  if (!seeded.hasCompletedOnboarding) {
+    seeded.hasCompletedOnboarding = true;
+    if (typeof main.lastOnboardingVersion === 'string')
+      seeded.lastOnboardingVersion = main.lastOnboardingVersion;
+    if (typeof main.theme === 'string' && main.theme.length <= 64) seeded.theme = main.theme;
+  }
+  // Trust: the project folder, and folders inside it such as the slot's worktree, only when
+  // the main agent trusted the project folder.
+  if (main.projects?.[root]?.hasTrustDialogAccepted === true)
+    for (const dir of [root, ...extraPaths.filter((dir) => dir && within(root, dir))]) {
+      if (seeded.projects?.[dir]?.hasTrustDialogAccepted === true) continue;
+      seeded.projects = { ...seeded.projects, [dir]: { ...seeded.projects?.[dir], hasTrustDialogAccepted: true } };
+    }
+  if (JSON.stringify(seeded) === JSON.stringify(current)) return false;
   atomicWrite(slotFile, `${JSON.stringify(seeded, null, 2)}\n`);
   return true;
 }

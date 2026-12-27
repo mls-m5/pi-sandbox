@@ -78,6 +78,11 @@ export const PROJECT_SCHEMA = {
             description: 'Folders (relative to the project) the slot may write. When set, the rest of the project is mounted read-only except .git. Omit for full write access.',
           },
           agent: { enum: ['pi', 'claude'], description: 'Agent for this slot; defaults to the project agent.' },
+          worktree: {
+            type: 'boolean',
+            default: true,
+            description: 'Own Git worktree .worktrees/NAME on branch slot/NAME (created inside the slot\'s container from the current HEAD; reused when it exists). The slot starts there; the folder stays writable even with a write list. false: work in the project folder.',
+          },
           autostart: {
       type: 'array',
       maxItems: 16,

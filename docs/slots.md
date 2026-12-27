@@ -26,6 +26,8 @@ Names: lowercase letters, digits and dashes, max 16; `main` and `update` are res
 
 ## What a slot gets
 
+- **Its own Git worktree** (default; `slots.NAME.worktree: false` turns it off): `.worktrees/NAME` on branch `slot/NAME`, for projects whose root has an ordinary `.git` folder. The host only creates the empty folder (it never runs Git in the shared repository, whose hooks/config are untrusted); the container's entry runs `git worktree add` (a new branch from the current HEAD, or the existing `slot/NAME` branch), reuses an existing worktree and leaves a non-empty non-worktree folder alone. `/.worktrees/` is added to `.git/info/exclude`. The slot starts in the worktree, which stays writable even with a `write` list. The main agent merges `slot/NAME`. Claude slots also get folder trust for their worktree when the main agent trusted the project folder.
+
 - **Its own home**: `$PIS_HOME/projects/<id>/slots/<name>/state` (Pi) or `claude-state` (Claude), so sessions, history and `--continue` are separate from the main agent and other slots. Image, credentials, Git identity, mounts and proxy settings are the project's.
 - **Claude first-run screens skipped**: a new Claude slot's empty home would show Claude Code's onboarding (theme, notes, folder trust), which nobody sees in a background session. When the main agent's Claude home has completed onboarding, pis copies only `hasCompletedOnboarding`, `lastOnboardingVersion`, `theme` and, if the main agent trusted this project folder, its `hasTrustDialogAccepted` into the slot's `.claude.json` (once; links are not followed). Nothing else (account, user ID, history) is copied.
 - **Its own lock** (`slots/<name>/agent.lock`), so it runs while the main agent holds the project lock. Each slot runs once at a time.

@@ -284,6 +284,7 @@ export function launchArgs(
     network,
     slot,
     write,
+    worktree,
     tools,
     ports = [],
     selinux = false,
@@ -351,7 +352,21 @@ export function launchArgs(
     `PI_CODING_AGENT_SESSION_DIR=${CONTAINER_HOME}/.pi/agent/sessions`,
     '--env',
     'PI_SKIP_VERSION_CHECK=1',
-    ...projectMounts(config.root, write, sharedLabel),
+    ...(worktree
+      ? [
+          '--env',
+          `PIS_SLOT_REPO=${config.root}`,
+          '--env',
+          `PIS_SLOT_WORKTREE=${worktree.dir}`,
+          '--env',
+          `PIS_SLOT_BRANCH=${worktree.branch}`,
+        ]
+      : []),
+    ...projectMounts(
+      config.root,
+      write && worktree && !write.includes(worktree.relative) ? [...write, worktree.relative] : write,
+      sharedLabel,
+    ),
     '--volume',
     `${state}:${CONTAINER_HOME}:rw${privateLabel}`,
   ];
@@ -513,6 +528,41 @@ export function projectMounts(root, write, label = '') {
 export const TOOLS_DIR = '/pis/tools';
 
 /**
+ * A slot's own Git worktree (slots.NAME.worktree, default on): .worktrees/NAME on branch
+ * slot/NAME, for projects whose root is an ordinary Git repository. undefined otherwise.
+ */
+export function slotWorktree(config, slot) {
+  if (!slot || config.slots?.[slot]?.worktree === false) return undefined;
+  try {
+    const git = fs.lstatSync(path.join(config.root, '.git'));
+    if (!git.isDirectory()) return undefined;
+  } catch {
+    return undefined;
+  }
+  return {
+    dir: path.join(config.root, '.worktrees', slot),
+    relative: `.worktrees/${slot}`,
+    branch: `slot/${slot}`,
+  };
+}
+
+/**
+ * Host side: only create the empty folders (never run Git here; the repository's hooks and
+ * configuration are untrusted). The container's entry adds the worktree with Git.
+ */
+function prepareSlotWorktree(root, worktree) {
+  for (const dir of [path.join(root, '.worktrees'), worktree.dir]) {
+    try {
+      fs.mkdirSync(dir, { mode: 0o755 });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    const stat = fs.lstatSync(dir);
+    assert(stat.isDirectory() && !stat.isSymbolicLink(), `${dir} must be a folder, not a symlink.`);
+  }
+}
+
+/**
  * The shared toolchain folder: per environment (owners write) or per project (main agent
  * writes); slots and followers read. Undefined when disabled.
  */
@@ -548,7 +598,9 @@ export function slotInstructions(config, slot) {
       write
         ? `You may write only in: ${write.join(', ')} (and .git). The rest of the project is read-only for you.`
         : "Change only files that belong to your task; do not touch or revert other agents' changes.",
-      'For commits, use your own git worktree and branch inside a folder you may write. Never commit to, merge into or switch branches of the main working tree: only the main agent merges your work.',
+      slotWorktree(config, slot)
+        ? `You work in your own Git worktree ${slotWorktree(config, slot).dir} on branch ${slotWorktree(config, slot).branch} (pis created it; you start there). Edit and commit only there. Never commit to, merge into or switch branches of the main working tree: only the main agent merges your branch.`
+        : 'For commits, use your own git worktree and branch inside a folder you may write. Never commit to, merge into or switch branches of the main working tree: only the main agent merges your work.',
       `You can message only the main agent ("${main}") with send_message. Send it a short note when your work is ready to merge or when you need something (for example an apt package); do not chat.`,
       'You cannot push or request host actions (packages, pushes, publishing): the main agent merges your branch and pushes.',
     ]
@@ -561,7 +613,7 @@ export function slotInstructions(config, slot) {
     `[pis] This project has agent slots working in the same folder: ${names
       .map((name) => `${main}/${name}${slots[name].role ? ` (${slots[name].role.slice(0, 200)})` : ''}`)
       .join('; ')}.`,
-    'They commit on their own worktrees/branches; you are the only agent that merges their work into the main working tree. They can message only you; reach them with send_message by name.',
+    `They commit on their own worktrees/branches (by default .worktrees/NAME on branch slot/NAME, e.g. slot/${names[0]}); you are the only agent that merges their work into the main working tree. They can message only you; reach them with send_message by name.`,
     'You lead them: they wait for tasks from your messages and follow them. Give each a concrete, self-contained task (what to do, which files or branch, when to report back).',
   ].join('\n');
 }
@@ -616,6 +668,13 @@ async function launchOnce(store, config, options) {
           );
           for (const folder of slotConfig.write || [])
             fs.mkdirSync(path.join(config.root, folder), { recursive: true });
+          const worktree = slotWorktree(config, slot);
+          if (worktree) {
+            prepareSlotWorktree(config.root, worktree);
+            // The slot starts in its worktree unless the user is already somewhere inside it.
+            if (!within(worktree.dir, options.cwd) && options.cwd !== worktree.dir)
+              options = { ...options, cwd: worktree.dir };
+          }
         }
         const isClaude = config.agent === 'claude';
         if (options.addDefaultExtensions)
@@ -767,7 +826,12 @@ async function launchOnce(store, config, options) {
             disableAttribution: config.claudeDisableAttribution !== false,
             slot,
           });
-          if (slot && seedSlotOnboarding(store, config.id, slot, config.root))
+          if (
+            slot &&
+            seedSlotOnboarding(store, config.id, slot, config.root, [
+              slotWorktree(config, slot)?.dir,
+            ])
+          )
             progress('Claude first-run choices (onboarding, theme, folder trust) taken from the main agent.');
           if (!slot && hasLegacyClaudeCredential(store, config.id)) {
             if (claudeToken) {
@@ -914,6 +978,7 @@ async function launchOnce(store, config, options) {
             network: options.network,
             slot,
             write: slotConfig?.write,
+            worktree: slotWorktree(config, slot),
             tools,
             ports,
             selinux: info.host.security.selinuxEnabled,

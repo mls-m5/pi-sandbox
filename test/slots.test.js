@@ -201,3 +201,46 @@ test('unlock checks only the slot\'s own containers before removing a dead slot 
   // The main agent's running container does not block the dead slot lock (and vice versa).
   assert.notEqual(slot.status, 'blocked', JSON.stringify(slot));
 });
+
+test('slot worktrees: created inside the container from HEAD, reused, never over other content; mounts and instructions', async t => {
+  const { prepareSlotWorktree } = await import('../src/runtime/image-entry.mjs');
+  const { slotWorktree, launchArgs } = await import('../src/container.js');
+  const { execFileSync } = await import('node:child_process');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pis-worktree-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', HOME: root };
+  const git = args => execFileSync('git', ['-C', root, ...args], { env, encoding: 'utf8' }).trim();
+  git(['init', '-q', '-b', 'main']); fs.writeFileSync(path.join(root, 'a.txt'), 'a\n');
+  git(['add', 'a.txt']); git(['-c', 'user.name=T', '-c', 'user.email=t@e', 'commit', '-qm', 'one']);
+  const config = { id: 'abc12', name: 'app', root, slots: { web: {}, review: { worktree: false } } };
+  const worktree = slotWorktree(config, 'web');
+  assert.deepEqual(worktree, { dir: path.join(root, '.worktrees/web'), relative: '.worktrees/web', branch: 'slot/web' });
+  assert.equal(slotWorktree(config, 'review'), undefined);
+  assert.equal(slotWorktree(config), undefined);
+  fs.mkdirSync(worktree.dir, { recursive: true });
+  const run = args => { try { execFileSync('git', args, { env, stdio: 'ignore' }); return 0; } catch (error) { return error.status ?? 1; } };
+  const vars = { PIS_SLOT_REPO: root, PIS_SLOT_WORKTREE: worktree.dir, PIS_SLOT_BRANCH: worktree.branch };
+  const logs = [];
+  assert.equal(prepareSlotWorktree(vars, run, m => logs.push(m)), 'created');
+  assert.equal(execFileSync('git', ['-C', worktree.dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { env, encoding: 'utf8' }).trim(), 'slot/web');
+  assert.equal(git(['status', '--porcelain']), '', '.worktrees is excluded from the main status');
+  assert.match(fs.readFileSync(path.join(root, '.git/info/exclude'), 'utf8'), /^\/\.worktrees\/$/m);
+  assert.equal(prepareSlotWorktree(vars, run, () => {}), 'exists');
+  // Removed worktree folder, branch kept: reused with its commits.
+  git(['worktree', 'remove', '--force', worktree.dir]); fs.mkdirSync(worktree.dir);
+  assert.equal(prepareSlotWorktree(vars, run, () => {}), 'created');
+  assert.equal(fs.readFileSync(path.join(root, '.git/info/exclude'), 'utf8').match(/\/\.worktrees\//g).length, 1);
+  const other = path.join(root, '.worktrees/other'); fs.mkdirSync(other); fs.writeFileSync(path.join(other, 'keep'), 'x');
+  assert.equal(prepareSlotWorktree({ ...vars, PIS_SLOT_WORKTREE: other, PIS_SLOT_BRANCH: 'slot/other' }, run, () => {}), 'skipped');
+  assert.ok(fs.existsSync(path.join(other, 'keep')));
+  assert.equal(prepareSlotWorktree({}, run), 'none');
+
+  // Container arguments: env for the entry, and the worktree stays writable with a write list.
+  const store = { projectDir: () => root, agentDir: () => root };
+  const full = { ...defaults('abc12', root, 'app'), credentials: { env: [] }, slots: config.slots };
+  const args = launchArgs(store, full, ['pi'], { cwd: worktree.dir, image: 'test', slot: 'web', write: ['docs'], worktree }).args.join(' ');
+  for (const part of [`PIS_SLOT_WORKTREE=${worktree.dir}`, 'PIS_SLOT_BRANCH=slot/web', `--workdir ${worktree.dir}`, `${worktree.dir}:${worktree.dir}:rw`, `${root}:${root}:ro`]) assert.ok(args.includes(part), part);
+  const text = slotInstructions(full, 'web');
+  assert.match(text, /own Git worktree .*\.worktrees\/web on branch slot\/web/);
+  assert.match(slotInstructions(full), /slot\/NAME/);
+});

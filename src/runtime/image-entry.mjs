@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const PI_COMMANDS = new Set([
   'install',
@@ -210,8 +210,52 @@ export function startupProgress(
   write(`pis: [${Math.max(0, (now - started) / 1000).toFixed(1)}s] ${message}`);
 }
 
+/**
+ * A slot's own worktree (PIS_SLOT_WORKTREE on branch PIS_SLOT_BRANCH of PIS_SLOT_REPO), added
+ * here inside the container: the host never runs Git in the shared repository. Existing
+ * worktrees are reused; a folder with other content is left alone.
+ */
+export function prepareSlotWorktree(env = process.env, git = runGit, log = (text) => console.error(text)) {
+  const { PIS_SLOT_REPO: repo, PIS_SLOT_WORKTREE: dir, PIS_SLOT_BRANCH: branch } = env;
+  if (!repo || !dir || !branch) return 'none';
+  if (fs.existsSync(path.join(dir, '.git'))) return 'exists';
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {}
+  if (entries.length) {
+    log(`pis: ${dir} is not empty and not a Git worktree; left alone (the slot works there as is).`);
+    return 'skipped';
+  }
+  git(['-C', repo, 'worktree', 'prune']);
+  const branchExists = git(['-C', repo, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]) === 0;
+  const added =
+    git(['-C', repo, 'worktree', 'add', ...(branchExists ? [dir, branch] : ['-b', branch, dir])]) === 0;
+  if (!added) {
+    log(`pis: could not add the worktree ${dir} (branch ${branch}); the slot starts in an empty folder.`);
+    return 'failed';
+  }
+  // Keep .worktrees/ out of everyone's git status (the exclude file is shared by all worktrees).
+  try {
+    const common = path.join(repo, '.git', 'info');
+    fs.mkdirSync(common, { recursive: true });
+    const exclude = path.join(common, 'exclude');
+    const text = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
+    if (!text.split('\n').includes('/.worktrees/'))
+      fs.appendFileSync(exclude, `${text && !text.endsWith('\n') ? '\n' : ''}/.worktrees/\n`);
+  } catch {}
+  log(`pis: created worktree ${dir} on branch ${branch}${branchExists ? '' : ' (new, from the current HEAD)'}.`);
+  return 'created';
+}
+
+function runGit(args) {
+  const result = spawnSync('git', args, { stdio: ['ignore', 'ignore', 'inherit'] });
+  return result.status ?? 1;
+}
+
 async function main() {
   startupProgress('Container started. Preparing sandbox settings…');
+  prepareSlotWorktree();
   const extensions = JSON.parse(fs.readFileSync('/opt/pis/extensions.json', 'utf8'));
   if (!process.env.CLAUDE_CONFIG_DIR) initializeWebSettings(extensions);
   const command = imageCommand(process.argv.slice(2), extensions);
