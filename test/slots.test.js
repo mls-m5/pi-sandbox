@@ -88,6 +88,7 @@ test('instructions give a slot its role and merge rules and tell the main agent 
   assert.match(slot, /take your tasks from its messages and do what it asks/);
   assert.match(slot, /user's instructions come first/);
   assert.match(slot, /wait for a message instead of starting work of your own/);
+  assert.match(slot, /cannot push or request host actions/);
   assert.match(slotInstructions(config, 'docs'), /Change only files that belong to your task/);
   const main = slotInstructions(config);
   assert.match(main, /app\/tester \(Write tests\); app\/docs/);

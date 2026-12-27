@@ -550,6 +550,7 @@ export function slotInstructions(config, slot) {
         : "Change only files that belong to your task; do not touch or revert other agents' changes.",
       'For commits, use your own git worktree and branch inside a folder you may write. Never commit to, merge into or switch branches of the main working tree: only the main agent merges your work.',
       `You can message only the main agent ("${main}") with send_message. Send it a short note when your work is ready to merge or when you need something (for example an apt package); do not chat.`,
+      'You cannot push or request host actions (packages, pushes, publishing): the main agent merges your branch and pushes.',
     ]
       .filter(Boolean)
       .join('\n');
@@ -811,8 +812,11 @@ async function launchOnce(store, config, options) {
         if (instructions) command.splice(1, 0, '--append-system-prompt', instructions);
         // Claude can only propose host actions through the image-owned MCP server; the
         // user still approves on the host after the container has stopped.
+        // Slots propose nothing to the host (no packages, pushes or publishing): the main agent
+        // merges their work and pushes.
         const claudeHostRequests =
           isClaude &&
+          !slot &&
           options.mode === 'pi' &&
           interactiveOutput(command) &&
           !options.stdio &&
@@ -876,8 +880,8 @@ async function launchOnce(store, config, options) {
           // Environment followers keep Git push proposals but cannot propose packages.
           if (claudeHostRequests)
             aptRequests = await startAptRequestServer(config, store, {
-              gitOnly: follower || Boolean(slot),
-              follower: follower || Boolean(slot),
+              gitOnly: follower,
+              follower,
             });
           if (networkOn)
             messageNetwork = await startNetworkServer(netConfig, store, {
@@ -885,6 +889,7 @@ async function launchOnce(store, config, options) {
             });
           if (
             !isClaude &&
+            !slot &&
             options.mode === 'pi' &&
             !piOptions.includes('--no-session') &&
             interactiveOutput(command) &&
@@ -894,8 +899,8 @@ async function launchOnce(store, config, options) {
             process.stderr.isTTY
           )
             aptRequests = await startAptRequestServer(config, store, {
-              gitOnly: follower || Boolean(slot),
-              follower: follower || Boolean(slot),
+              gitOnly: follower,
+              follower,
             });
           const launchOptions = {
             cwd: options.cwd,
