@@ -45,6 +45,18 @@ import {
 import { readTerminalLine } from './terminal-input.js';
 import { parsePortsOption } from './ports.js';
 import {
+  agentStatus,
+  followMainAgent,
+  parseAgents,
+  parseAgentsOption,
+  runningPid,
+  sessionBackend,
+  sessionError,
+  sessionName,
+  startAgents,
+  stopAgents,
+} from './sessions.js';
+import {
   createEnvironment,
   environmentDir,
   environmentName,
@@ -65,9 +77,19 @@ import {
   launch,
   claudeApiArgs,
   claudeApiConfig,
+  ensureImage,
   piCommand,
 } from './container.js';
-import { assert, directory, readJson, run, splitCommand, within, writeJson } from './util.js';
+import {
+  assert,
+  directory,
+  processIdentity,
+  readJson,
+  run,
+  splitCommand,
+  within,
+  writeJson,
+} from './util.js';
 
 export const HELP = `pis — project-scoped Pi sandbox (Linux / rootless Podman)
 
@@ -79,6 +101,10 @@ Usage:
   pis [--project ID_OR_NAME] --claude --keep-going # ask Claude to continue until it says PIS-DONE
   pis [--project ID_OR_NAME] [--claude] --slot NAME # another agent in the same folder (own history; talks only to the main agent)
   pis [--project ID_OR_NAME] --ports 5173,40034:2034,lan:8000 # also forward these ports for this launch
+  pis [--project ID_OR_NAME] [--agents claude:1,codex:2,web] # also start these slots in the background
+  pis [--project ID_OR_NAME] --up [--agents LIST] # main agent and its slots, all in the background
+  pis [--project ID_OR_NAME] --attach [NAME]      # open a background agent (main or a slot)
+  pis [--project ID_OR_NAME] --ps | --down        # list / stop all agents of the project
   pis [--project ID_OR_NAME] --wait-codex # wait for quota, resume saved Pi task
   pis [--project ID_OR_NAME] [--fresh] --auto-wait-codex [-- PI_ARGS...] # same as --wait for Codex
   pis --login claude                 # global Claude subscription token (setup-token)
@@ -134,6 +160,16 @@ in pis --edit; same syntax). Comma-separated, no spaces:
   40034:2034      your localhost:40034 -> container port 2034 (HOST:CONTAINER, yours first, like podman -p)
   lan:8000        also reachable from other computers on your network (binds all interfaces)
 Host ports 1024-65535. The agent is told the ports and to serve on 0.0.0.0. Slots use slots.NAME.ports.
+Background agents ("autostart" in pis --edit, or --agents LIST for one launch; "none" = no slots):
+  claude:2        slots claude-1 and claude-2 running Claude Code (created on first use)
+  codex:3 / pi:3  slots codex-1..3 (or pi-1..3) running Pi with the project's provider
+  web             an existing slot by name (its agent is slots.web.agent)
+A normal pis starts them in the background once its image is ready and stops them when it
+ends (restarts after approvals do not count); they also stop by themselves if it disappears.
+pis --up runs the main agent in the background too. Attach with pis --attach [NAME]
+(dtach: Ctrl-\\ leaves it running; tmux: Ctrl-b d). Approval questions (push, packages)
+appear in that agent's session: attach to answer them. Needs dtach or tmux
+("sessions": "auto" | "dtach" | "tmux"; dtach keeps your terminal's own scrolling).
 --wait-claude: when Claude hits its usage limit (HTTP 429 with a reset time >= 1 min away,
 seen by the host proxy) and makes no successful request for 30 s, pis stops the agent, waits
 until reset + 5 min (Ctrl-C cancels) and restarts it with --continue and a fixed notice. It also
@@ -253,6 +289,7 @@ export function parse(argv) {
         '--agent',
         '--slot',
         '--ports',
+        '--agents',
         '--name',
         '--from',
         '--codex-account',
@@ -329,12 +366,30 @@ export function parse(argv) {
     } else if (key === '--fresh' && equals === -1) {
       assert(!options.fresh, 'Repeated option: --fresh');
       options.fresh = true;
+    } else if (key === '--attach') {
+      // Optional value: --attach [NAME] or --attach=NAME (default: the main agent).
+      assert(!action, 'Choose only one management action.');
+      action = 'attach';
+      const value =
+        equals !== -1
+          ? token.slice(equals + 1)
+          : wrapper[i + 1] && !wrapper[i + 1].startsWith('-')
+            ? wrapper[++i]
+            : 'main';
+      assert(
+        value === 'main' || (SLOT_PATTERN.test(value) && !RESERVED_SLOTS.includes(value)),
+        '--attach NAME: main or a slot name.',
+      );
+      options.target = value;
     } else if (['--bash', '--exec'].includes(key) && equals === -1) {
       assert(!mode, 'Choose either --bash or --exec.');
       mode = key.slice(2);
     } else if (
       [
         '--new',
+        '--up',
+        '--down',
+        '--ps',
         '--list',
         '--env-list',
         '--env-leave',
@@ -436,6 +491,17 @@ export function parse(argv) {
     '--claude-api starts Pi on the Anthropic API (pis --login anthropic); it is a launch option and cannot be combined with --claude/--agent.',
   );
   assert(!options.name || action === 'new', '--name is only valid with --new.');
+  if (options.agents !== undefined) {
+    assert(
+      ['run', 'up'].includes(options.action) && !options.slot && options.mode === 'pi',
+      '--agents is for starting the main agent (pis or pis --up), not slots or management commands.',
+    );
+    parseAgentsOption(options.agents);
+  }
+  assert(
+    !['up', 'down', 'ps', 'attach'].includes(options.action) || (!options.slot && !options.fresh && !args.length),
+    '--up, --down, --ps and --attach take no --slot, --fresh or agent arguments (use --attach NAME for a slot).',
+  );
   if (options.ports !== undefined) {
     assert(!action, '--ports is a launch option, not valid with management commands.');
     parsePortsOption(options.ports);
@@ -884,6 +950,21 @@ export async function main(argv = process.argv.slice(2)) {
       `pis: created agent slot ${options.slot} for ${config.name || config.id}. Set its role and write folders with pis --edit (slots.${options.slot}).`,
     );
   }
+  if (['up', 'down', 'ps', 'attach'].includes(options.action))
+    return backgroundAction(store, config, options);
+  // Autostart slots (configuration or --agents) for a normal interactive main-agent launch.
+  const autostart =
+    options.action === 'run' &&
+    options.mode === 'pi' &&
+    !options.slot &&
+    process.stdin.isTTY &&
+    process.stdout.isTTY
+      ? options.agents !== undefined
+        ? parseAgentsOption(options.agents)
+        : parseAgents(config.autostart || [])
+      : [];
+  if (autostart.length) config = await declareSlots(store, config, autostart);
+  if (options.slot) followMainAgent();
   const slotAgent = options.slot ? config.slots[options.slot].agent : undefined;
   if (options.agent || slotAgent) config = { ...config, agent: options.agent || slotAgent };
   if (options.action === 'edit') return edit(store, config);
@@ -1015,12 +1096,124 @@ export async function main(argv = process.argv.slice(2)) {
     !options.waitClaude || config.agent === 'claude',
     '--wait-claude needs the Claude agent (--claude or project agent claude).',
   );
-  return launch(store, projectConfig, {
-    ...options,
-    ...waitOptions,
+  let started = [];
+  const onImageReady = autostart.length
+    ? async (resolvedConfig) => {
+        // Images of other agent types (a Claude slot in a Pi project) are built here, under the
+        // main agent's project lock, so slots never wait for or race the build.
+        const types = [
+          ...new Set(
+            autostart
+              .map(({ name }) => projectConfig.slots[name].agent || projectConfig.agent)
+              .filter((agent) => agent !== resolvedConfig.agent),
+          ),
+        ];
+        for (const agent of types) await ensureImage(store, { ...resolvedConfig, agent });
+        const more = await startAgents(
+          store,
+          projectConfig,
+          autostart.filter(({ name }) => !started.includes(name)),
+          { follow: { pid: process.pid, startTime: processIdentity().startTime } },
+        );
+        started = [...started, ...more];
+      }
+    : undefined;
+  try {
+    return await launch(store, projectConfig, {
+      ...options,
+      ...waitOptions,
+      onImageReady,
     cwd,
     rebuild: ['rebuild', 'rebuild-defaults'].includes(options.action),
     addDefaultExtensions: options.action === 'rebuild-defaults',
     buildOnly: ['build', 'rebuild', 'rebuild-defaults'].includes(options.action),
-  });
+    });
+  } finally {
+    if (started.length) {
+      console.error(`pis: stopping the slots started with the main agent: ${started.join(', ')}…`);
+      await stopAgents(store, projectConfig, started);
+    }
+  }
+}
+
+/** Create slots named in an autostart list that do not exist yet (TYPE:COUNT names them). */
+async function declareSlots(store, config, agents) {
+  const missing = agents.filter(({ name }) => !config.slots?.[name]);
+  if (!missing.length) return config;
+  const updated = {
+    ...config,
+    slots: {
+      ...config.slots,
+      ...Object.fromEntries(missing.map(({ name, agent }) => [name, agent ? { agent } : {}])),
+    },
+  };
+  await store.save(updated, config);
+  console.error(
+    `pis: created agent slot${missing.length === 1 ? '' : 's'} ${missing.map(({ name }) => name).join(', ')}. Set roles and write folders with pis --edit (slots).`,
+  );
+  return store.load(config.id);
+}
+
+async function backgroundAction(store, config, options) {
+  if (options.action === 'ps') {
+    let backend;
+    try {
+      backend = sessionBackend(config.sessions);
+    } catch {}
+    const rows = await agentStatus(store, config, backend);
+    for (const row of rows)
+      console.log(
+        `${row.name.padEnd(17)} ${row.agent.padEnd(7)} ${row.state}${row.pid ? ` (pid ${row.pid})` : ''}${row.error ? ` - last start failed: ${row.error}` : ''}`,
+      );
+    console.log(
+      `\nbackground: attach with pis --attach NAME; terminal: runs in a terminal of its own.${backend ? '' : ' (dtach/tmux not installed)'}`,
+    );
+    return 0;
+  }
+  if (options.action === 'down') {
+    const names = ['main', ...Object.keys(config.slots || {})].filter((name) =>
+      runningPid(store, config, name),
+    );
+    if (!names.length) {
+      console.log('No agent of this project is running.');
+      return 0;
+    }
+    // Slots first, so the main agent does not also try to stop them.
+    const slots = names.filter((name) => name !== 'main');
+    const result = await stopAgents(store, config, slots);
+    const main = names.includes('main') ? await stopAgents(store, config, ['main']) : { stopped: [], stillRunning: [] };
+    const stopped = [...result.stopped, ...main.stopped];
+    const left = [...result.stillRunning, ...main.stillRunning];
+    console.log(`Stopped: ${stopped.join(', ') || 'none'}.${left.length ? ` Still running after 20 s: ${left.join(', ')} (try again, or pis --attach NAME).` : ''}`);
+    return left.length ? 1 : 0;
+  }
+  const backend = sessionBackend(config.sessions);
+  if (options.action === 'up') {
+    const agents = options.agents !== undefined ? parseAgentsOption(options.agents) : parseAgents(config.autostart || []);
+    if (agents.length) config = await declareSlots(store, config, agents);
+    const mainPid = runningPid(store, config, 'main');
+    if (!mainPid) {
+      await startAgents(store, config, [{ name: 'main', agents: options.agents }], { backend });
+      console.log(`The main agent starts in the background${agents.length ? ` and starts ${agents.map(({ name }) => name).join(', ')}` : ''}. Attach with pis --attach (${backend.detachHint}).`);
+    } else {
+      // The main agent runs (in a terminal or session): add the missing slots, tied to it.
+      const started = await startAgents(store, config, agents, { backend, follow: { pid: mainPid } });
+      console.log(started.length ? `The main agent already runs; started ${started.join(', ')}.` : 'The main agent and its slots already run.');
+    }
+    return 0;
+  }
+  // attach
+  const name = options.target;
+  assert(name === 'main' || config.slots?.[name], `Unknown agent ${name}; pis --ps lists them.`);
+  const session = sessionName(config, name);
+  if (!(await backend.exists(session))) {
+    const pid = runningPid(store, config, name);
+    throw new Error(
+      pid
+        ? `${name} runs in a terminal of its own (pid ${pid}), not in the background.`
+        : `${name} is not running.${sessionError(session) ? ` Its last background start failed: ${sessionError(session)}` : ''} Start it with pis --up${name === 'main' ? '' : ` (or pis --slot ${name})`}.`,
+    );
+  }
+  console.error(`pis: attaching to ${name}; ${backend.detachHint}.`);
+  return backend.attach(session);
 }

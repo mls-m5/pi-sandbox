@@ -33,6 +33,8 @@ Names: lowercase letters, digits and dashes, max 16; `main` and `update` are res
 - **Its own ports only**: the main agent's `ports` are not forwarded to slots; set `slots.NAME.ports` or use `pis --slot NAME --ports …` ([ports.md](ports.md)).
 - **No apt requests**: a slot asks the main agent, which can request packages for the project. Git push proposals remain.
 
+Slots can start automatically with the main agent and run in the background (`autostart`, `pis --agents`, `pis --up`); see [background.md](background.md).
+
 ## Limits
 
 - A slot never builds its image while the main agent runs: when the image is missing (for example a Claude slot in a Pi project), start the slot while the main agent is stopped, or run `pis --build` (`--claude` for a Claude image) first. In a shared environment slots build like any project.

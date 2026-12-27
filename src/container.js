@@ -711,6 +711,9 @@ async function launchOnce(store, config, options) {
         built = Boolean(plan.built);
         progress('Image ready.');
         options.startupProgress?.('image_ready');
+        // The main agent starts its autostart slots once its image exists (also after restarts;
+        // slots that already run are skipped).
+        if (!slot && options.onImageReady && !options.buildOnly) await options.onImageReady(config);
         maintenanceReady = !slot;
         if (!config.environment && !slot) scheduleUpdates(store, config);
         if (options.installedPackages?.length) {

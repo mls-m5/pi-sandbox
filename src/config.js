@@ -7,6 +7,7 @@ import { DEFAULT_EXTENSIONS, extensionManifest } from './extensions.js';
 import { HINTS, SCHEMA_REFERENCE } from './config-schema.js';
 import { validatePublishTargets } from './host-publish.js';
 import { parsePorts } from './ports.js';
+import { parseAgents, SESSION_BACKENDS } from './sessions.js';
 
 export const ID_PATTERN = /^[a-z0-9]{5}$/;
 export const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
@@ -145,6 +146,8 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'sharedTools',
       'publish',
       'ports',
+      'autostart',
+      'sessions',
       'slots',
       'environment',
       'network',
@@ -201,6 +204,9 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
     assert(typeof config.hostGitIdentity === 'boolean', 'hostGitIdentity must be true or false.');
   if (config.publish !== undefined) validatePublishTargets(config.publish);
   if (config.ports !== undefined) parsePorts(config.ports, 'ports');
+  if (config.autostart !== undefined) parseAgents(config.autostart, 'autostart');
+  if (config.sessions !== undefined)
+    assert(SESSION_BACKENDS.includes(config.sessions), 'sessions must be "auto", "dtach" or "tmux".');
   // Main agent and slots may run at the same time, so one host port belongs to one of them.
   if (config.slots && typeof config.slots === 'object') {
     const owners = new Map();

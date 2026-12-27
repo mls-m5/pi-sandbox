@@ -19,7 +19,12 @@ async function start() {
   process.exitCode = await main();
 }
 
-start().catch((error) => {
+start().catch(async (error) => {
   console.error(`pis: ${error.message}`);
   process.exitCode = 1;
+  // A background agent has no terminal to show this in; keep it for pis --ps / --attach.
+  if (process.env.PIS_SESSION)
+    try {
+      (await import('../src/sessions.js')).recordSessionError(process.env.PIS_SESSION, error.message);
+    } catch {}
 });

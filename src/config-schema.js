@@ -78,7 +78,19 @@ export const PROJECT_SCHEMA = {
             description: 'Folders (relative to the project) the slot may write. When set, the rest of the project is mounted read-only except .git. Omit for full write access.',
           },
           agent: { enum: ['pi', 'claude'], description: 'Agent for this slot; defaults to the project agent.' },
-          ports: {
+          autostart: {
+      type: 'array',
+      maxItems: 16,
+      items: { type: 'string', pattern: '^([a-z]+:[0-9]{1,2}|[a-z0-9][a-z0-9-]{0,15})$' },
+      description:
+        'Agent slots that start in the background when the main agent starts, and stop when it ends. Entries are slot names or TYPE:COUNT (pi, codex = pi, claude), e.g. ["claude:1", "codex:2", "web"]; claude:2 means slots claude-1 and claude-2, created on first use. pis --agents replaces the list for one launch; pis --up starts the main agent in the background too. Attach with pis --attach NAME. Needs dtach or tmux. See docs/background.md.',
+    },
+    sessions: {
+      enum: ['auto', 'dtach', 'tmux'],
+      default: 'auto',
+      description: 'Program for background agents: dtach (keeps your terminal\'s own scrolling), tmux, or auto (dtach, else tmux).',
+    },
+    ports: {
             type: 'array',
             maxItems: 32,
             items: {
