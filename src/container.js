@@ -543,6 +543,7 @@ export function slotInstructions(config, slot) {
     return [
       `[pis] You are agent slot "${slot}" of project ${main}. Other agents (the main agent and possibly other slots) work in this same folder at the same time.`,
       role ? `Your role: ${role}` : '',
+      `The main agent ("${main}") leads the work: take your tasks from its messages and do what it asks, within your role and these rules. If the user talks to you directly, the user's instructions come first. When you have no task, wait for a message instead of starting work of your own.`,
       write
         ? `You may write only in: ${write.join(', ')} (and .git). The rest of the project is read-only for you.`
         : "Change only files that belong to your task; do not touch or revert other agents' changes.",
@@ -559,6 +560,7 @@ export function slotInstructions(config, slot) {
       .map((name) => `${main}/${name}${slots[name].role ? ` (${slots[name].role.slice(0, 200)})` : ''}`)
       .join('; ')}.`,
     'They commit on their own worktrees/branches; you are the only agent that merges their work into the main working tree. They can message only you; reach them with send_message by name.',
+    'You lead them: they wait for tasks from your messages and follow them. Give each a concrete, self-contained task (what to do, which files or branch, when to report back).',
   ].join('\n');
 }
 
