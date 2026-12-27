@@ -18,6 +18,10 @@ import { backupPiState } from '../src/update-backup.js';
 
 const DAY = 86400000, now = 1800000000000;
 const piName = '@earendil-works/pi-coding-agent';
+// Fixture versions relative to the source pin: two patches (one too young), a minor and a major.
+const [PI_MAJ, PI_MIN, PI_PATCH] = PI_VERSION.split('.').map(Number);
+const PI_NEXT = `${PI_MAJ}.${PI_MIN}.${PI_PATCH + 1}`, PI_YOUNG = `${PI_MAJ}.${PI_MIN}.${PI_PATCH + 2}`;
+const PI_MINOR = `${PI_MAJ}.${PI_MIN + 1}.0`, PI_MAJOR = `${PI_MAJ + 1}.0.0`;
 const integrity = `sha512-${Buffer.alloc(64, 7).toString('base64')}`;
 function packument(name, versions, latest = versions.at(-1), young = []) {
   return {
@@ -26,7 +30,7 @@ function packument(name, versions, latest = versions.at(-1), young = []) {
   };
 }
 const metadata = async name => name === piName
-  ? packument(name, ['1.5.0', '1.5.1', '1.5.2', '1.6.0', '2.0.0'], '2.0.0', ['1.5.2'])
+  ? packument(name, [PI_VERSION, PI_NEXT, PI_YOUNG, PI_MINOR, PI_MAJOR], PI_MAJOR, [PI_YOUNG])
   : packument(name, ['0.40.0', '0.40.1', '0.41.0']);
 
 async function fixture(t, all = false) {
@@ -91,14 +95,14 @@ test('resolution keeps exact pins unless opted in, ages releases, blocks Pi mino
   const { store, config } = await fixture(t);
   const state = { active: { piVersion: PI_VERSION, extensions: config.extensions } };
   const pinned = await resolveUpdateRelease(config, state, { metadata, now });
-  assert.equal(pinned.piVersion, '1.5.1');
+  assert.equal(pinned.piVersion, PI_NEXT);
   assert.deepEqual(pinned.extensions, ['npm:pi-web-access@0.40.0']);
   const all = await resolveUpdateRelease({ ...config, updates: { enabled: true, includePinnedExtensions: true } }, state, { metadata, now });
   assert.deepEqual(all.extensions, ['npm:pi-web-access@0.40.1']);
   assert.deepEqual(store.load(config.id).extensions, ['npm:pi-web-access@0.40.0']);
   assert.ok(!JSON.stringify(all).includes('untrusted.invalid'));
   assert.ok(!JSON.stringify(all).includes('do-not-persist'));
-  await assert.rejects(resolveUpdateRelease(config, state, { metadata: async name => packument(name, name === piName ? ['1.5.0'] : ['0.40.0'], undefined, ['1.5.0']), now }), /No mature/);
+  await assert.rejects(resolveUpdateRelease(config, state, { metadata: async name => packument(name, name === piName ? [PI_VERSION] : ['0.40.0'], undefined, [PI_VERSION]), now }), /No mature/);
   const moving = { ...config, extensions: ['npm:pi-web-access'] };
   const resolved = await resolveUpdateRelease(moving, { active: { piVersion: PI_VERSION, extensions: moving.extensions } }, { metadata, now });
   assert.deepEqual(resolved.extensions, ['npm:pi-web-access@0.41.0']);
@@ -114,7 +118,7 @@ test('candidate installation uses verified top-level tarballs, immutable version
   assert.match(plan.content, /COPY update-lock.json verified-install.mjs/);
   assert.match(plan.content, /RUN mkdir -p \/opt\/pis\/agent && node \/opt\/pis\/verified-install.mjs/);
   assert.ok(!plan.content.includes('@latest'));
-  assert.equal(JSON.parse(plan.files['probe-policy.json']).piVersion, '1.5.1');
+  assert.equal(JSON.parse(plan.files['probe-policy.json']).piVersion, PI_NEXT);
   assert.ok(plan.files['verified-install.mjs'].includes('--ignore-scripts'));
   assert.ok(plan.files['probe-lib/proxy.js'].includes('startOpenAIProxy'));
   const artifact = path.join(base, 'package.tgz'); fs.writeFileSync(artifact, 'known bytes');
@@ -147,7 +151,7 @@ test('background preparation cannot activate a release; a later locked launch ac
   assert.ok(engine.calls.find(args => args[0] === 'build').includes('--layers'));
   let state = readUpdateState(store, config.id);
   assert.equal(state.active.baseline, true);
-  assert.equal(state.candidate.piVersion, '1.5.1');
+  assert.equal(state.candidate.piVersion, PI_NEXT);
   assert.equal(engine.calls.filter(args => args[0] === 'tag').length, 0);
   const probe = engine.calls.find(args => args[0] === 'run');
   assert.ok(probe.includes('--network=none') && probe.includes('--read-only') && probe.includes('--unsetenv-all'));
@@ -155,7 +159,7 @@ test('background preparation cannot activate a release; a later locked launch ac
   assert.ok(!probe.includes('--volume') && !probe.some(arg => /PIS_PROXY_TOKEN|OPENAI_API_KEY|SSH_AUTH_SOCK/.test(arg)));
   const messages = [];
   const plan = await store.projectLock(config.id, () => selectUpdateImage(store, config, { runPodman: engine.run, notify: text => messages.push(text) }));
-  assert.equal(plan.piVersion, '1.5.1');
+  assert.equal(plan.piVersion, PI_NEXT);
   state = readUpdateState(store, config.id);
   assert.equal(state.candidate, null);
   assert.equal(state.previous.baseline, true);
@@ -301,8 +305,19 @@ test('actual installed candidate probe uses only local fake model/proposal servi
   writeJson(path.join(root, 'extensions.json'), entries);
   const lib = path.join(root, 'probe-lib'); fs.mkdirSync(lib);
   writeJson(path.join(lib, 'package.json'), { type: 'module' });
-  for (const file of ['proxy.js', 'codex-auth.js', 'codex-usage.js', 'util.js']) fs.copyFileSync(new URL(`../src/${file}`, import.meta.url), path.join(lib, file));
+  const { probeLibrary } = await import('../src/image-plan.js');
+  for (const file of probeLibrary()) fs.copyFileSync(new URL(`../src/${file}`, import.meta.url), path.join(lib, file));
   for (const file of ['request-apt.mjs', 'claude-host-mcp.mjs', 'network-client.mjs', 'network-tools.mjs', 'claude-network-hook.mjs', 'claude-network-rewake.mjs', 'codex-auto.mjs']) fs.copyFileSync(new URL(`../src/runtime/${file}`, import.meta.url), path.join(root, file));
   const cli = path.join(pkg, typeof manifest.bin === 'string' ? manifest.bin : manifest.bin.pi);
   assert.deepEqual(await runUpdateProbe({ root, cli }), { ok: true, piVersion: PI_VERSION, extensions: sources });
+});
+
+test('the update probe library carries every local module the proxy imports', async () => {
+  const { probeLibrary } = await import('../src/image-plan.js');
+  const files = probeLibrary();
+  for (const name of ['proxy.js', 'api-auth.js', 'terminal-input.js', 'util.js']) assert.ok(files.includes(name), name);
+  for (const name of files) {
+    const source = fs.readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
+    for (const [, dep] of source.matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)) assert.ok(files.includes(dep), `${name} imports ${dep}`);
+  }
 });

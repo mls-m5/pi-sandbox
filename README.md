@@ -298,7 +298,7 @@ pis --rebuild                  # Rebuild/select that baseline without cached bui
 pis --rebuild-defaults         # Explicitly add missing default Pi extensions, then rebuild
 ```
 
-The Node base image is digest-pinned and Pi is pinned to 1.5.0. apt repositories and npm transitive dependencies are not fully locked, so uncached builds are not guaranteed to be bit-for-bit reproducible. The source baseline changes in `src/image-plan.js`; an opt-in managed updater can additionally stage tested Pi patch/npm plugin releases without source edits. Running sessions are never updated in place. Pi 1.5 changed the Codex model catalogue: if a previously saved model is missing, choose a supported model using `/model` and explicitly adjust any allowlist. See [managed updates and verification limits](docs/updates.md) and the [remaining design](docs/updates-plan.md).
+The Node base image is digest-pinned and Pi is pinned to 1.10.0. apt repositories and npm transitive dependencies are not fully locked, so uncached builds are not guaranteed to be bit-for-bit reproducible. The source baseline changes in `src/image-plan.js`; an opt-in managed updater can additionally stage tested Pi patch/npm plugin releases without source edits. Running sessions are never updated in place. Pi 1.5 and later change the Codex model catalogue (pi.dev serves newer models, such as gpt-6.3-astra, only to newer Pi releases): if a previously saved model is missing, choose a supported model using `/model` and explicitly adjust any allowlist. See [managed updates and verification limits](docs/updates.md) and the [remaining design](docs/updates-plan.md).
 
 ### Automatic Pi/npm image updates (opt-in)
 

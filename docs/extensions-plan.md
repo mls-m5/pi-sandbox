@@ -1,6 +1,6 @@
 # Image extensions and configuration completion
 
-**Implemented:** project JSON install sources, image-baked npm packages, automatic loading, a source inventory command, JSON defaults/hints, and a generated editor schema. An opt-in [managed Pi/npm updater](updates.md) now stages exact top-level integrity-checked candidates for later-launch activation and image rollback; full transitive locks and Git/local builds remain future work. The source baseline pins Pi 1.5.0; see [the upgrade and remaining maintenance design](updates-plan.md) for verification, watchdog requirements and the distinction between managed channels and explicit pins.
+**Implemented:** project JSON install sources, image-baked npm packages, automatic loading, a source inventory command, JSON defaults/hints, and a generated editor schema. An opt-in [managed Pi/npm updater](updates.md) now stages exact top-level integrity-checked candidates for later-launch activation and image rollback; full transitive locks and Git/local builds remain future work. The source baseline pins Pi 1.10.0; see [the upgrade and remaining maintenance design](updates-plan.md) for verification, watchdog requirements and the distinction between managed channels and explicit pins.
 
 ## Install by source, not by path
 
@@ -51,7 +51,7 @@ Use `"extensions": []` to opt out. Missing fields receive the current defaults (
 
 ### Pi subagents
 
-New projects and configurations with a missing `extensions` field include `npm:pi-subagents@0.88.1`. The package declares Pi >=1.2; the image Pi baseline is 1.5.0. On startup the bootstrap loads only its extension entry point and forwards its packaged `skills/` directory as an explicit `--skill` resource. It does not load package prompts or themes. `--no-skills`/`-ns` suppresses that skill forwarding, while `--no-extensions`/`-ne` suppresses all baked resources. The package itself does not automatically launch children; delegation remains a model/tool decision and does not authorize spending or change the parent model.
+New projects and configurations with a missing `extensions` field include `npm:pi-subagents@0.88.1`. The package declares Pi >=1.2; the image Pi baseline is 1.10.0. On startup the bootstrap loads only its extension entry point and forwards its packaged `skills/` directory as an explicit `--skill` resource. It does not load package prompts or themes. `--no-skills`/`-ns` suppresses that skill forwarding, while `--no-extensions`/`-ne` suppresses all baked resources. The package itself does not automatically launch children; delegation remains a model/tool decision and does not authorize spending or change the parent model.
 
 Existing project arrays are not automatically migrated or appended to, including `extensions: []`. To opt an existing project in, run `pis --rebuild-defaults` on the host, or use `pis --edit` and add `"npm:pi-subagents@0.88.1"` to its existing `extensions` array, then save and launch/rebuild. Do not replace other selected packages unintentionally. Configuration edits change the image fingerprint; changes to the runtime bootstrap also affect the fingerprint, so the next start may rebuild even for projects with older explicit arrays.
 

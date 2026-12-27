@@ -2,6 +2,10 @@
 
 ## Implemented now
 
+**2026-12-27: Pi 1.10.0** (published 2026-12-11, past the 7-day cooldown) replaces 1.5.0. Reason: pi.dev serves its model catalogue per Pi version; 1.5.0 received the 2026-11-19 snapshot without `gpt-6.3-astra`, 1.8.0+ receive the current one. Verified in the sandbox with an installed 1.10.0: `npm run test:pi-compat` with Web Access 0.40.0 (all 17 pass, fake services only), `pi-subagents@0.88.1` and `pi-web-access@0.40.0` load in RPC mode without errors, and `pi update --models` lists `gpt-6.3-astra` for `openai-codex`. Changelog breaking changes 1.6–1.10 (codemode `reachesTools`, Windows `getShellConfig`, component `render()` arrays, notice settings, OpenRouter image API name) do not touch pis's extensions. The update probe now copies every local module `proxy.js` imports (`probeLibrary()`); before, `api-auth.js`/`terminal-input.js` were missing. **Not verified here:** a real Podman image build and interactive TUI session (run `pis --rebuild`).
+
+The 1.5.0 notes below are kept as history.
+
 The image pins **Pi 1.5.0**, the npm `latest` release checked during this work (published 2026-11-02), instead of 1.2.0. It remains an exact pin, not `@latest`. Changing the generated image contents changes its fingerprint; the next host `pis` launch builds/selects the new image. Already running containers are not modified. Existing project extension arrays and their explicit versions remain unchanged, including `pi-web-access@0.40.0`.
 
 The image-owned approval extension now imports `Type` from `typebox`, the documented Pi 1.5 API. The Codex fake-service integration fixture uses `gpt-6-luna`: upstream removed older models, including `gpt-5.3-codex-spark`, from its Codex catalogue. **No user model, allowlist, credentials or session is migrated automatically.** If a saved model is no longer offered, choose a supported model using `/model` and explicitly adjust any allowlist. The upstream default model also changed; an application upgrade is not a promise of an unchanged model catalogue.
