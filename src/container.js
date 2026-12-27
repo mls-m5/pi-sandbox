@@ -59,6 +59,7 @@ import {
 } from './claude-wait.js';
 import { imagePlan } from './image-plan.js';
 import { withDefaultExtensions } from './extensions.js';
+import { REMOTE_HELP, remoteTargetsText, startRemoteServer } from './remote-run.js';
 import {
   assertPortsFree,
   mergePorts,
@@ -279,6 +280,7 @@ export function launchArgs(
     aptRequests,
     codexAuto,
     messageNetwork,
+    remoteRun,
     gitIdentity,
     startupStarted,
     network,
@@ -426,6 +428,17 @@ export function launchArgs(
       `${messageNetwork.directory}:/pis/net:ro${sharedLabel}`,
       ...(networkPush ? ['--env', 'PIS_NET_PUSH=1'] : []),
     );
+  if (remoteRun)
+    args.push(
+      '--env',
+      'PIS_REMOTE_SOCKET=/pis/remote/remote.sock',
+      '--env',
+      `PIS_REMOTE_TARGETS=${remoteTargetsText(config.remote)}`,
+      '--env',
+      `PIS_REMOTE_WORKSPACE=${remoteRun.workspace}`,
+      '--volume',
+      `${remoteRun.directory}:/pis/remote:ro${sharedLabel}`,
+    );
   if (codexAuto)
     args.push(
       '--env',
@@ -560,6 +573,8 @@ export function projectFolder(root, relative, { create = false } = {}) {
 }
 
 export const TOOLS_DIR = '/pis/tools';
+
+const hasRemote = (config) => Boolean(config.remote && Object.keys(config.remote).length);
 
 /**
  * A slot's own Git worktree (slots.NAME.worktree, default on): .worktrees/NAME on branch
@@ -895,6 +910,7 @@ async function launchOnce(store, config, options) {
               slotInstructions(config, slot),
               toolsInstructions(tools, { environment, main: config.name || config.id }),
               portsInstructions(ports),
+              hasRemote(config) ? REMOTE_HELP(remoteTargetsText(config.remote)) : undefined,
             ]
               .filter(Boolean)
               .join('\n\n') || undefined
@@ -931,6 +947,7 @@ async function launchOnce(store, config, options) {
           );
         let proxy,
           invocation,
+          remoteRun,
           aptRequests,
           codexAuto,
           messageNetwork,
@@ -963,6 +980,12 @@ async function launchOnce(store, config, options) {
               );
           }
           if (options.autoWaitCodex) codexAuto = await startCodexAutoServer(store);
+          // Remote machines (remote in the configuration): the agent's workspace is mirrored
+          // there and commands run there over ssh with the host's keys, never in the container.
+          if (hasRemote(config) && options.mode !== 'exec') {
+            const workspace = slotWorktree(config, slot)?.dir || config.root;
+            remoteRun = { ...(await startRemoteServer(config, { workspace, slot })), workspace };
+          }
           const piOptions = command.slice(
             1,
             command.indexOf('--') === -1 ? command.length : command.indexOf('--'),
@@ -999,6 +1022,7 @@ async function launchOnce(store, config, options) {
             aptRequests,
             codexAuto,
             messageNetwork,
+            remoteRun,
             gitIdentity: prepareGitIdentity(store, config),
             startupStarted: showProgress ? startupStarted : undefined,
             network: options.network,
@@ -1088,6 +1112,7 @@ async function launchOnce(store, config, options) {
           if (aptRequests) await aptRequests.close();
           if (messageNetwork) await messageNetwork.close();
           if (codexAuto) await codexAuto.close();
+          if (remoteRun) await remoteRun.close();
           if (proxy) {
             const refused = proxy.refused?.() || [];
             if (refused.length && process.env.PIS_CLAUDE_PROXY_DEBUG === '1')

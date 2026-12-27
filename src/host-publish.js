@@ -145,13 +145,15 @@ function survey(dir) {
   return { files, bytes, skipped };
 }
 
-function sshCommand(destination, hostHome) {
+/**
+ * ssh arguments (without the program): the same hardening as the host Git push. No host ssh
+ * config, aliases, proxies or forwardings; a known host key and the host's agent/default
+ * identities are required.
+ */
+export function sshOptions(destination, hostHome = os.homedir()) {
   const knownHosts = path.join(hostHome, '.ssh', 'known_hosts');
   assert(!/['"\s\\]/.test(knownHosts), 'Host home path must not contain quotes, spaces or backslashes.');
-  // Same hardening as the host Git push: no host ssh config, aliases, proxies or forwardings;
-  // a known host key and the host's agent/default identities are required.
   return [
-    SSH,
     '-F', '/dev/null',
     '-o', 'BatchMode=yes',
     '-o', 'StrictHostKeyChecking=yes',
@@ -161,7 +163,11 @@ function sshCommand(destination, hostHome) {
     '-o', 'ProxyJump=none',
     '-o', `UserKnownHostsFile=${knownHosts}`,
     ...(destination.port ? ['-p', String(destination.port)] : []),
-  ].join(' ');
+  ];
+}
+
+function sshCommand(destination, hostHome) {
+  return [SSH, ...sshOptions(destination, hostHome)].join(' ');
 }
 
 /** rsync argument array (exported for tests). Trailing slash: copy the folder's contents. */

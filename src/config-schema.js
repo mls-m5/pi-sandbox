@@ -83,7 +83,22 @@ export const PROJECT_SCHEMA = {
             default: true,
             description: 'Own Git worktree .worktrees/NAME on branch slot/NAME (created inside the slot\'s container from the current HEAD; reused when it exists). The slot starts there; the folder stays writable even with a write list. false: work in the project folder.',
           },
-          autostart: {
+          remote: {
+      type: 'object',
+      description:
+        'Machines for heavy work (builds, tests). Inside the sandbox, pis-remote NAME COMMAND copies the agent\'s workspace to the machine (rsync over ssh, without .git and gitignored files, mirror into a folder pis marks as its own) and runs COMMAND there with your SSH keys, which never enter the container. The agent gets a shell on that account: use a dedicated build account. Example: { "bygg": { "to": "ssh://mattias@byggdator/~/pis/proj" } }. See docs/remote.md.',
+      additionalProperties: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['to'],
+        properties: {
+          to: { type: 'string', pattern: '^ssh://', description: 'ssh://[user@]host[:port]/folder (or /~/folder in the home). Slots use FOLDER-slot-NAME. The host key must be in ~/.ssh/known_hosts; rsync is needed on both sides.' },
+          exclude: { type: 'array', items: { type: 'string' }, description: 'Extra rsync exclude patterns, e.g. ["node_modules/"].' },
+          description: { type: 'string', description: 'Shown to the agent.' },
+        },
+      },
+    },
+    autostart: {
       type: 'array',
       maxItems: 16,
       items: { type: 'string', pattern: '^([a-z]+:[0-9]{1,2}|[a-z0-9][a-z0-9-]{0,15})$' },

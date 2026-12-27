@@ -7,6 +7,7 @@ import { DEFAULT_EXTENSIONS, extensionManifest } from './extensions.js';
 import { HINTS, SCHEMA_REFERENCE } from './config-schema.js';
 import { validatePublishTargets } from './host-publish.js';
 import { parsePorts } from './ports.js';
+import { validateRemoteTargets } from './remote-run.js';
 import { parseAgents, SESSION_BACKENDS } from './sessions.js';
 
 export const ID_PATTERN = /^[a-z0-9]{5}$/;
@@ -148,6 +149,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'sharedTools',
       'publish',
       'ports',
+      'remote',
       'autostart',
       'sessions',
       'slots',
@@ -206,6 +208,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
     assert(typeof config.hostGitIdentity === 'boolean', 'hostGitIdentity must be true or false.');
   if (config.publish !== undefined) validatePublishTargets(config.publish);
   if (config.ports !== undefined) parsePorts(config.ports, 'ports');
+  if (config.remote !== undefined) validateRemoteTargets(config.remote);
   if (config.autostart !== undefined) parseAgents(config.autostart, 'autostart');
   if (config.sessions !== undefined)
     assert(SESSION_BACKENDS.includes(config.sessions), 'sessions must be "auto", "dtach", "tmux" or "matmux".');
