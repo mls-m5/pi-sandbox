@@ -567,10 +567,40 @@ export async function prepareUpdates(
 
 // Called under the normal project lock. A concurrent maintenance build must not
 // delay startup: read the current immutable release, but defer activation.
+/** Agent slots of this project that are running (their agent lock is held, or its owner is unknown). */
+export function runningSlots(store, id) {
+  const dir = path.join(store.projectDir(id), 'slots');
+  let names;
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return names
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .filter((name) =>
+      ['locked', 'unknown-owner'].includes(inspectLock(path.join(dir, name, 'agent.lock')).status),
+    )
+    .sort();
+}
+
+/**
+ * The image for a launch: the active managed release when valid, else undefined (declared image).
+ * The main agent (activate) first activates a checked candidate, but only while none of the
+ * project's slots runs, so main and slots switch together. Slots never activate; they use
+ * whatever release is active when they start.
+ */
 export async function selectUpdateImage(
   store,
   config,
-  { runPodman = updatePodman, notify = console.error, backup = backupPiState } = {},
+  {
+    runPodman = updatePodman,
+    notify = console.error,
+    backup = backupPiState,
+    activate = true,
+    slotsRunning = () => runningSlots(store, config.id),
+  } = {},
 ) {
   if (config.agent !== 'pi') return undefined;
   let state;
@@ -582,7 +612,23 @@ export async function selectUpdateImage(
   }
   if (!state || state.sourceKey !== updateSourceKey(config) || config.agent !== 'pi')
     return undefined;
-  if (process.env.PIS_AUTO_UPDATE !== '0' && config.updates.enabled && state.candidate) {
+  let deferred = false;
+  if (activate && process.env.PIS_AUTO_UPDATE !== '0' && config.updates.enabled && state.candidate) {
+    const busy = slotsRunning();
+    if (busy.length) {
+      deferred = true;
+      notify(
+        `pis: checked Pi ${state.candidate.piVersion} is ready but waits until no agent slot runs (running: ${busy.join(', ')}); start the main agent again after stopping them.`,
+      );
+    }
+  }
+  if (
+    activate &&
+    !deferred &&
+    process.env.PIS_AUTO_UPDATE !== '0' &&
+    config.updates.enabled &&
+    state.candidate
+  ) {
     try {
       await withLock(updateLock(store, config.id), async () => {
         state = readUpdateState(store, config.id);

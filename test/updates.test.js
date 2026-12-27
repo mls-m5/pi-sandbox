@@ -188,6 +188,30 @@ test('background preparation cannot activate a release; a later locked launch ac
   assert.equal((await prepareUpdates(store, config.id, setup(engine, { now: now + 100 }))).throttled, true);
 });
 
+test('with agent slots: activation waits until no slot runs; slots use the active release and never activate', async t => {
+  const { store, config } = await fixture(t, true), engine = fakeEngine(config);
+  await store.projectLock(config.id, () => prepareUpdates(store, config.id, setup(engine)));
+  const messages = [];
+  // A slot starting first only gets the active (baseline) release and activates nothing.
+  assert.equal(await selectUpdateImage(store, config, { runPodman: engine.run, notify: () => {}, activate: false }), undefined);
+  assert.equal(readUpdateState(store, config.id).candidate.piVersion, PI_NEXT);
+  // The main agent defers while a slot runs.
+  const deferred = await store.projectLock(config.id, () => selectUpdateImage(store, config, { runPodman: engine.run, notify: text => messages.push(text), slotsRunning: () => ['web'] }));
+  assert.equal(deferred, undefined);
+  assert.equal(readUpdateState(store, config.id).candidate.piVersion, PI_NEXT, 'candidate kept for later');
+  assert.match(messages.join('\n'), /waits until no agent slot runs \(running: web\)/);
+  assert.equal(engine.calls.filter(args => args[0] === 'tag').length, 0);
+  // A real held slot lock is detected.
+  const { runningSlots } = await import('../src/updates.js');
+  const slotDir = path.join(store.projectDir(config.id), 'slots', 'web'); fs.mkdirSync(slotDir, { recursive: true });
+  await withLock(path.join(slotDir, 'agent.lock'), async () => assert.deepEqual(runningSlots(store, config.id), ['web']));
+  assert.deepEqual(runningSlots(store, config.id), []);
+  // With no slot running the main agent activates; a slot started afterwards uses that release.
+  const plan = await store.projectLock(config.id, () => selectUpdateImage(store, config, { runPodman: engine.run, notify: () => {} }));
+  assert.equal(plan.piVersion, PI_NEXT);
+  assert.equal((await selectUpdateImage(store, config, { runPodman: engine.run, notify: () => {}, activate: false })).image, plan.image);
+});
+
 test('busy maintenance never delays a launch, failures retain old image, off freezes and rollback disables updates', async t => {
   const { store, config } = await fixture(t, true), engine = fakeEngine(config);
   await prepareUpdates(store, config.id, setup(engine));

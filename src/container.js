@@ -696,16 +696,12 @@ async function launchOnce(store, config, options) {
           }
         }
         const { selectUpdateImage, scheduleUpdates } = await import('./updates.js');
-        // Managed updates are per project and not environment-aware yet.
-        if (slot)
-          assert(
-            environment || !config.updates?.enabled,
-            'Agent slots need managed updates off for the project (pis --updates off) or a shared environment.',
-          );
+        // Managed updates are per project and not environment-aware yet. A slot uses the
+        // release the main agent activated; only the main agent activates (when no slot runs).
         const managed =
-          options.rebuild || environment || slot
+          options.rebuild || environment
             ? undefined
-            : await selectUpdateImage(store, config);
+            : await selectUpdateImage(store, config, { activate: !slot });
         options.startupProgress?.('preparing_image');
         const plan =
           managed ||

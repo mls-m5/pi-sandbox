@@ -46,6 +46,10 @@ Missing policy fields complete to `false`. `extensions: []` stays empty. Existin
 
 The private `projects/<id>/updates.json` records active/previous/candidate releases, exact top-level hashes, image identities, the latest metadata-check time and a bounded failure phase. Subprocess logs, tokens, URLs and full environments are not persisted in that report. `status` also distinguishes absent/live/stale/unsafe maintenance locks. There is intentionally no unrestricted sandbox update/host-command tool; `PI_SELF_UPDATE_COMMAND` is not a Podman bridge.
 
+## Agent slots
+
+Projects with [agent slots](slots.md) can use managed updates. Only the main agent activates a candidate, and only while no slot of the project is running; otherwise it prints `checked Pi X is ready but waits until no agent slot runs (running: …)` and keeps its image. Slots never activate and start on the active release (or the declared image when none is valid). The usual way to switch: stop the slots, start the main agent (it activates), then start the slots. Claude slots in a Pi project use the declared Claude image as before; managed updates cover Pi images only.
+
 ## Shared runtime layers and cache cleanup
 
 The [image-storage optimization](image-storage.md) moves project apt additions/custom instructions and small probe/bootstrap source above the common verified runtime install. Exact package locks and the installer still precede their installation; each unique managed release ID is copied late and still contributes to the full immutable image fingerprint. Builds explicitly enable engine layers, without introducing a mutable global base or changing activation/probe/backup/lease/rollback contracts. npm pack/install caches live inside the installer's temporary artifact directory and are removed in its `finally`, in the creating RUN. The final bootstrap no longer recursively chmods the entire large `/opt/pis/agent` tree; permissions are set in its install layer.
