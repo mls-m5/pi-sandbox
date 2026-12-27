@@ -645,6 +645,11 @@ test('server tracks idle/busy reports from the hook; invalid states are refused'
   assert.equal(server.idleSince, null);
   assert.equal((await request(socket, { op: 'state', state: 'maybe' })).ok, false);
   assert.equal((await request(socket, { op: 'state' })).ok, false);
+  // A Claude started without a prompt is idle from the start, so queued messages can wake it.
+  const fresh = await startNetworkServer(projects.worker, store, { idle: true });
+  t.after(() => fresh.close());
+  assert.ok(Number.isFinite(fresh.idleSince));
+  assert.equal((await request(path.join(fresh.directory, 'net.sock'), { op: 'peek' })).idle, true);
 });
 
 test('hook reports idle only for a Stop with nothing to continue on, and busy otherwise', async t => {

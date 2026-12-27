@@ -876,7 +876,10 @@ async function launchOnce(store, config, options) {
               gitOnly: follower || Boolean(slot),
               follower: follower || Boolean(slot),
             });
-          if (networkOn) messageNetwork = await startNetworkServer(netConfig, store);
+          if (networkOn)
+            messageNetwork = await startNetworkServer(netConfig, store, {
+              idle: isClaude && agentArgs.length === 0,
+            });
           if (
             !isClaude &&
             options.mode === 'pi' &&

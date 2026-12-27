@@ -513,13 +513,15 @@ export async function handleRequest(store, config, request, context = {}) {
 }
 
 /** Per-launch socket for ONE project; mounted read-only into its container. */
-export async function startNetworkServer(config, store) {
+export async function startNetworkServer(config, store, { idle = false } = {}) {
   assert(config.network, 'This project is not in a message network.');
   const directory = fs.mkdtempSync('/tmp/pis-net-');
   privateDir(directory);
   const socketPath = path.join(directory, 'net.sock');
   const peers = new Set();
-  let idleSince = null;
+  // idle: a Claude started without a prompt sits at its prompt from the start, before any Stop
+  // hook has reported it, so queued messages can wake it (e.g. a background slot waiting for work).
+  let idleSince = idle ? Date.now() : null;
   const context = {
     setState: (state) =>
       (idleSince =
