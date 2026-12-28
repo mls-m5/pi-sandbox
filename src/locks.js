@@ -167,12 +167,13 @@ export function recoverLock(
       };
     if (projectId) {
       try {
-        if (containers(projectId).length)
+        const left = containers(projectId);
+        if (left.length)
           return {
             ...result,
             status: 'blocked',
-            reason:
-              'A project container still exists (including stopped/paused containers). No container was stopped or deleted.',
+            containers: left,
+            reason: `A project container still exists (including stopped/paused containers): ${left.join(', ')}. No container was stopped or deleted. If no pis agent of this project is running (pis --ps), remove them with: podman rm -f ${left.join(' ')} and run pis --unlock again.`,
           };
       } catch {
         return {
