@@ -77,3 +77,8 @@ test('selected project refresh and edit-save backfill defaults, emit schema, and
   assert.ok(saved.hints);
   assert.equal(fs.statSync(store.configPath(registered.id)).mode & 0o777, 0o600);
 });
+
+test('mount paths forgive trailing slashes and redundant segments', () => {
+  const config = completeConfig({ mounts: [{ source: '/data/x/' }, { source: '/data//y/./' }, { source: '/' }, { source: 'rel/' }] });
+  assert.deepEqual(config.mounts.map((m) => m.source), ['/data/x', '/data/y', '/', 'rel/']);
+});

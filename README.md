@@ -282,7 +282,7 @@ Configuration includes these editable fields. `project.json` accepts `//` and `/
 }
 ```
 
-This is a partial example, not a complete replacement configuration. Keep the generated `version`, `id`, and `root` fields. Use your own canonical absolute paths. Omitted extra-mount access defaults to read-only.
+This is a partial example, not a complete replacement configuration. Keep the generated `version`, `id`, and `root` fields. Use your own absolute paths; symlinks must be resolved, but trailing slashes and `//` or `/./` are normalized when the configuration is loaded and saved. Omitted extra-mount access defaults to read-only.
 
 Generated configuration also contains an **inert `examples` section**. Copy examples into active fields to enable them; examples themselves never share directories or execute instructions.
 

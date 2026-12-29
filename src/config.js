@@ -414,6 +414,11 @@ export function completeConfig(input) {
     examples: {},
     hints: {},
   });
+  // Forgiving mount paths: "/data/x/" and "/data//x/." mean /data/x (symlinks must still be resolved).
+  if (Array.isArray(config.mounts))
+    for (const mount of config.mounts)
+      if (record(mount) && typeof mount.source === 'string' && path.isAbsolute(mount.source))
+        mount.source = path.posix.normalize(mount.source).replace(/(.)\/+$/, '$1');
   fill(config.updates, { enabled: false, includePinnedExtensions: false });
   fill(config.image, { packages: [], extraInstructions: [] });
   fill(config.credentials, { env: [] });
