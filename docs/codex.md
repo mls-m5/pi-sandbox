@@ -176,7 +176,7 @@ The dummy capability grants permitted subscription usage for the lifetime of its
 
 ## Context limit for astra and sol
 
-By default Codex projects compact the conversation of **astra and sol models** (`gpt-*-astra`, `gpt-*-sol`) when it reaches **50 %** of the model's context window, instead of Pi's default (about 16k tokens before full): 136k of 272k, 250k of 500k. Other models are unchanged. Change it with `"codexCompactPercent"` in `pis --edit` (10-100; 100 = Pi's own limit).
+By default Codex projects compact the conversation of **astra and sol models** (`gpt-*-astra`, `gpt-*-sol`) when it reaches **40 %** of the model's context window, instead of Pi's default (about 16k tokens before full): about 109k of 272k, 200k of 500k. Pi checks after each model turn, so one large turn (a big file read, long output) can take the context somewhat past the limit before compaction starts; 40 % leaves room for that below half. Other models are unchanged. Change it with `"codexCompactPercent"` in `pis --edit` (10-100; 100 = Pi's own limit).
 
 At every container start pis writes Pi's `compaction.modelOverrides` (`reserveTokens`) in the sandbox `settings.json` for each such model in Pi's bundled model list, so new versions are covered when Pi is updated. It records what it wrote in `pis-compaction.json` next to it; an entry you change yourself is never touched, and lowering to 100 removes only pis's entries. A model that only exists in a newer online catalog than the installed Pi gets Pi's default until the image's Pi is updated. Not verified in a real container session yet.
 

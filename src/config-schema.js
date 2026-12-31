@@ -169,7 +169,7 @@ export const PROJECT_SCHEMA = {
       type: 'integer',
       minimum: 10,
       maximum: 100,
-      default: 50,
+      default: 40,
       description:
         'Codex projects: astra and sol models (gpt-*-astra, gpt-*-sol) compact their conversation when it reaches this share of the model\'s context window (Pi compaction.modelOverrides, filled from Pi\'s model list at every start). 100 leaves Pi\'s own limit. Your own entries in the sandbox Pi settings.json win.',
     },
