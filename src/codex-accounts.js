@@ -13,8 +13,9 @@ export function createCodexAccountRouter(
   { fetchImpl, now = Date.now, cacheMs = 60_000, notify = console.error } = {},
 ) {
   const cache = new Map();
+  const rejected = new Set(); // access tokens ChatGPT rejected with 401: refresh before reuse
   async function checked(account, signal) {
-    const credential = await getCodexCredential(store, { account, signal, fetchImpl });
+    const credential = await getCodexCredential(store, { account, signal, fetchImpl, rejected });
     let entry = cache.get(account);
     if (
       !entry ||
@@ -63,6 +64,7 @@ export function createCodexAccountRouter(
           account: policy.active,
           signal,
           fetchImpl,
+          rejected,
         });
         if (readCodexAccountsPolicy(store).revision !== policy.revision) continue;
         return { account: policy.active, credential };
@@ -139,7 +141,7 @@ export function createCodexAccountRouter(
   return {
     async credentials(signal, request) {
       if (request?.method !== 'POST')
-        return { apiKey: (await getCodexCredential(store, { signal, fetchImpl })).access };
+        return { apiKey: (await getCodexCredential(store, { signal, fetchImpl, rejected })).access };
       const chosen = await select(signal, true, !request.stateful);
       return { apiKey: chosen.credential.access };
     },
@@ -148,6 +150,14 @@ export function createCodexAccountRouter(
       return result.usage || fetchCodexUsage(result.credential, { signal, fetchImpl });
     },
     invalidate({ status, credential }) {
+      if (status === 401 && credential?.apiKey) {
+        // A token ChatGPT no longer accepts (plan change, revoked session): the next request
+        // refreshes it once. The failed request itself is never replayed.
+        if (rejected.size >= 32) rejected.delete(rejected.values().next().value);
+        rejected.add(credential.apiKey);
+        for (const [account, entry] of cache) if (entry.access === credential.apiKey) cache.delete(account);
+        return;
+      }
       if (status !== 429) return;
       for (const [account, entry] of cache)
         if (

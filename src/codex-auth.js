@@ -453,18 +453,22 @@ export async function refreshCodexCredential(credential, options = {}) {
 
 export async function getCodexCredential(
   store,
-  { signal, fetchImpl, account = readCodexAccountsPolicy(store).active } = {},
+  { signal, fetchImpl, account = readCodexAccountsPolicy(store).active, rejected } = {},
 ) {
   codexAccountName(account);
   signal?.throwIfAborted();
+  // rejected: access tokens ChatGPT answered 401 for (e.g. after a plan change); refreshed early.
+  const due = (credential) =>
+    credential.expires <= Date.now() + 60_000 || Boolean(rejected?.has(credential.access));
   const current = readCodexCredential(store, account);
-  if (current.expires > Date.now() + 60_000) return current;
+  if (!due(current)) return current;
   return authLock(
     store,
     async () => {
       // Other projects may have refreshed while this request waited for the lock.
       const latest = readCodexCredential(store, account);
-      if (latest.expires > Date.now() + 60_000) return latest;
+      if (!due(latest)) return latest;
+      rejected?.delete(latest.access); // one early refresh per rejected token, never a loop
       const refreshed = await refreshCodexCredential(latest, { signal, fetchImpl });
       signal?.throwIfAborted();
       assert(

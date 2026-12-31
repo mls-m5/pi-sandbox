@@ -115,6 +115,8 @@ Automatic movement is refused with HTTP 409 when a request needs account-bound r
 
 ## Storage, refresh, and sign-out
 
+Access tokens are refreshed shortly before they expire, and also once when ChatGPT answers **401** for a token that has not expired yet (a revoked session, a plan change); the failed request is not replayed, and a second 401 on the new token is not retried. After **upgrading the ChatGPT plan**, run `pis --login-codex` (with `--codex-account NAME` for a non-default profile) so the token carries the new plan: an older token can still be limited by the old plan's quota ("You have hit your ChatGPT usage limit").
+
 Credentials live at:
 
 ```text

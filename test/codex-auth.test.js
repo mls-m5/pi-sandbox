@@ -74,6 +74,21 @@ test('refresh rotates host tokens, serializes concurrent requests, and never ret
   assert.equal(readCodexCredential(store).refresh, 'rotated-private-refresh');
 });
 
+test('a token ChatGPT rejected (401, e.g. after a plan upgrade) is refreshed once before its expiry', async t => {
+  const { store } = fixture(t);
+  await saveCodexCredential(store, fakeCodexCredential({ expires: Math.floor(Date.now() / 1000) + 86400 }));
+  const old = readCodexCredential(store);
+  let refreshes = 0;
+  const access = fakeCodexAccess({ signature: 'after-upgrade' });
+  const fetchImpl = async () => { refreshes++; return response({ access_token: access, refresh_token: 'rotated-private-refresh', expires_in: 3600 }); };
+  assert.equal((await getCodexCredential(store, { fetchImpl })).access, old.access, 'a valid token is not refreshed');
+  const rejected = new Set([old.access]);
+  assert.equal((await getCodexCredential(store, { fetchImpl, rejected })).access, access);
+  assert.equal((await getCodexCredential(store, { fetchImpl, rejected })).access, access);
+  assert.equal(refreshes, 1, 'once per rejected token, never a loop');
+  assert.equal(rejected.size, 0);
+});
+
 test('failed or cancelled refresh preserves existing credentials and releases the host lock', async t => {
   const { store } = fixture(t);
   const expired = fakeCodexCredential({ expires: Math.floor(Date.now() / 1000) - 1 });
