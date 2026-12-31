@@ -98,7 +98,7 @@ Usage:
   pis [--project ID_OR_NAME] --claude [-- CLAUDE_ARGS...] # same as --agent claude
   pis [--project ID_OR_NAME] [--claude] --wait # on a usage limit (Claude or Codex), wait for reset, continue
   pis [--project ID_OR_NAME] --claude --wait-claude # same as --wait for Claude
-  pis [--project ID_OR_NAME] --claude --keep-going # ask Claude to continue until it says PIS-DONE
+  pis [--project ID_OR_NAME] [--claude] --keep-going # continue until PIS-DONE (empty task list) or PIS-ASK
   pis [--project ID_OR_NAME] [--claude] --slot NAME # another agent in the same folder (own history; talks only to the main agent)
   pis [--project ID_OR_NAME] --ports 5173,40034:2034,lan:8000 # also forward these ports for this launch
   pis [--project ID_OR_NAME] [--agents claude:1,codex:2,web] # also start these slots in the background
@@ -474,8 +474,8 @@ export function parse(argv) {
     '--wait-codex is only valid for a normal Pi launch without --fresh or trailing arguments.',
   );
   assert(
-    !options.keepGoing || (!action && !mode && options.agent !== 'pi'),
-    '--keep-going is only valid for a normal Claude launch.',
+    !options.keepGoing || (!action && !mode),
+    '--keep-going is only valid for a normal agent launch.',
   );
   assert(
     !options.wait ||
@@ -1104,10 +1104,6 @@ export async function main(argv = process.argv.slice(2)) {
     assert(answer.toLowerCase() !== 'n', 'No Claude login saved. Run pis --login claude.');
     await loginClaude(store);
   }
-  assert(
-    !options.keepGoing || config.agent === 'claude',
-    '--keep-going needs the Claude agent (--claude or project agent claude).',
-  );
   const waitOptions = options.wait ? waitMode(config) : configWait(config, options);
   assert(
     !options.waitClaude || config.agent === 'claude',

@@ -177,7 +177,14 @@ export function tasksReason(open) {
  * state: { count: continuations in a row, nudged: PIS-ASK was already answered with ASK_REASON }.
  * open/running come from the transcript. Unknown text never forces a continuation.
  */
-export function decide({ event, text, count = 0, nudged = false, max = DEFAULT_MAX, open = [], running = [] }) {
+const CLAUDE_TEXTS = {
+  continue: CONTINUE_REASON,
+  ask: ASK_REASON,
+  wait: WAIT_REASON,
+  tasks: (open) => tasksReason(open),
+};
+
+export function decide({ event, text, count = 0, nudged = false, max = DEFAULT_MAX, open = [], running = [], texts = CLAUDE_TEXTS }) {
   if (event === 'SessionStart')
     return { count: 0, nudged: false, output: { hookSpecificOutput: { hookEventName: event, additionalContext: START_CONTEXT } } };
   if (event === 'UserPromptSubmit') return { count: 0, nudged: false };
@@ -190,12 +197,12 @@ export function decide({ event, text, count = 0, nudged = false, max = DEFAULT_M
   if (saysAsk(text)) {
     // The first PIS-ASK: look for other work first. The next one stops.
     if (nudged) return { count: 0, nudged };
-    return { ...block(ASK_REASON), nudged: true };
+    return { ...block(texts.ask), nudged: true };
   }
-  if (saysDone(text)) return open.length ? block(tasksReason(open)) : { count: 0, nudged };
+  if (saysDone(text)) return open.length ? block(texts.tasks(open)) : { count: 0, nudged };
   // Idle while own background work runs; the count is kept, so waiting is not a way around it.
-  if (saysWaiting(text)) return running.length ? { count, nudged } : block(WAIT_REASON);
-  return block(CONTINUE_REASON);
+  if (saysWaiting(text)) return running.length ? { count, nudged } : block(texts.wait);
+  return block(texts.continue);
 }
 
 function counterFile(sessionId) {

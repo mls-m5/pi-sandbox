@@ -466,7 +466,7 @@ test('queued messages become one marked start prompt for a Claude launch, only w
   assert.match(keepHooks.Stop[0].hooks[0].command, /claude-keep-going\.mjs$/);
   const keepPrint = JSON.parse(invoke(['--claude', '--keep-going', '--', '-p', 'x']).stdout).args;
   assert.ok(!keepPrint.join(' ').includes('claude-keep-going'));
-  assert.match(invoke(['--agent', 'pi', '--keep-going']).stderr, /only valid for a normal Claude launch/);
+  assert.match(invoke(['--keep-going', '--bash']).stderr, /only valid for a normal agent launch/);
   await store.save({ ...store.load(projects.worker.id), networkPush: undefined }, store.load(projects.worker.id));
   const again = invoke(['--claude']);
   assert.ok(!JSON.parse(again.stdout).args.some(arg => arg.startsWith('[pis-network')));

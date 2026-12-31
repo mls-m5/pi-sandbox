@@ -281,6 +281,7 @@ export function launchArgs(
     codexAuto,
     messageNetwork,
     remoteRun,
+    piKeepGoing = false,
     gitIdentity,
     startupStarted,
     network,
@@ -439,6 +440,7 @@ export function launchArgs(
       '--volume',
       `${remoteRun.directory}:/pis/remote:ro${sharedLabel}`,
     );
+  if (piKeepGoing) args.push('--env', 'PIS_KEEP_GOING=1');
   if (codexAuto)
     args.push(
       '--env',
@@ -961,6 +963,12 @@ async function launchOnce(store, config, options) {
           (options.keepGoing || config.keepGoing === true) &&
           options.mode === 'pi' &&
           interactiveOutput(command);
+        // Pi/Codex: the same rules through the image-owned pi-keep-going extension.
+        const piKeepGoing =
+          !isClaude &&
+          (options.keepGoing || config.keepGoing === true) &&
+          options.mode === 'pi' &&
+          interactiveOutput(command);
         if (isClaude && (claudeHostRequests || networkOn || keepGoing))
           command.splice(
             1,
@@ -1050,6 +1058,7 @@ async function launchOnce(store, config, options) {
             codexAuto,
             messageNetwork,
             remoteRun,
+            piKeepGoing,
             gitIdentity: prepareGitIdentity(store, config),
             startupStarted: showProgress ? startupStarted : undefined,
             network: options.network,

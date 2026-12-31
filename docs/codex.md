@@ -182,6 +182,17 @@ By default Codex projects compact the conversation of **astra and sol models** (
 
 At every container start pis writes Pi's `compaction.modelOverrides` (`reserveTokens`) in the sandbox `settings.json` for each such model in Pi's bundled model list, so new versions are covered when Pi is updated. It records what it wrote in `pis-compaction.json` next to it; an entry you change yourself is never touched, and lowering to 100 removes only pis's entries. A model that only exists in a newer online catalog than the installed Pi gets Pi's default until the image's Pi is updated. Not verified in a real container session yet.
 
+## Keep going
+
+`pis --keep-going` or `"keepGoing": true` works for Pi/Codex too, with the same rules as for Claude ([claude-code.md](claude-code.md)): a reply that stops must end with `PIS-DONE` (only when the task list has no unfinished items) or `PIS-ASK` (it needs your answer or input; the first time pis asks it to do other work meanwhile, the next one stops); anything else continues. The image-owned extension `/opt/pis/pi-keep-going.mjs`:
+
+- gives Pi a `todo_write` tool (the whole list each time: pending, in_progress, completed). The list lives in the session's tool results, so it follows `/tree` branches; `/todos` shows it;
+- adds the rules to the system prompt's guidelines and continues **in the same run** through Pi's `agent_before_settle` (a visible `pis-keep-going` message, no new prompt);
+- treats `PIS-WAIT` as "continue": pis sees no background work in Pi;
+- never continues after an error (quota, network) or an abort (Escape), in print/RPC mode or past 20 continuations in a row (`PIS_KEEP_GOING_MAX`); your prompt resets the count and the PIS-ASK question. Combine with `"wait": true` for quota stops.
+
+Every continuation is a model turn and uses quota. Fast tests use a fake Pi API; not verified in a real Pi session yet.
+
 ## Waiting for quota
 
 `pis --wait-codex` is an opt-in host startup gate: poll usage before creating a container, then resume the latest saved Pi session with a fixed English continuation prompt (uses tokens). It requires a Codex-proxy project and a saved session. For automatic detection during a terminal Pi run, use `pis --auto-wait-codex`: an image-owned extension detects quota-like failures after Pi settles, the host confirms exhaustion, and the same session/branch continues after fresh usage reports quota again. This does not change providers, replay the original task, guarantee the next request succeeds, or bypass permissions/host approvals. Escape, new input or session/model changes cancel a pending continuation. Print/JSON/RPC are unsupported. Ctrl-C cancels. Usage/auth/network failures prevent startup. See [poll timing, locking and session limitations](codex-wait.md).

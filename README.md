@@ -84,7 +84,7 @@ pis --login claude          # once per host: official setup-token, hidden paste
 pis --claude                # official Claude Code in the container (= --agent claude); continues this directory's latest session when one exists
 pis --claude --fresh        # force a new session
 pis --claude --wait         # on a usage limit: stop, wait for the reset (+5 min), continue the session (= --wait-claude)
-pis --claude --keep-going   # when Claude stops, ask it to continue until it ends with PIS-DONE
+pis --claude --keep-going   # when Claude stops, ask it to continue until PIS-DONE (empty task list) or PIS-ASK (also for Pi/Codex: pis --keep-going)
 pis --claude -- --resume    # Claude's own session selector
 pis --claude -- --model sonnet # another model for one launch
 ```
