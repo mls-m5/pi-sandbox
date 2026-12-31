@@ -177,3 +177,32 @@ test('failed build retains explicitly added defaults for retry and releases proj
   assert.equal(fs.existsSync(path.join(f.store.projectDir(f.config.id), 'project.lock')), false);
   assert.equal(f.invoke(['--rebuild-defaults']).status, 0);
 });
+
+test('older projects get new default extensions once; removing one keeps it removed; [] and false add nothing', async (t) => {
+  const { newDefaultExtensions, EXTENSION_DEFAULTS } = await import('../src/extensions.js');
+  assert.deepEqual(newDefaultExtensions(['npm:pi-web-access@0.40.0']), ['npm:pi-codex-tools@0.4.5']);
+  assert.deepEqual(newDefaultExtensions(['npm:pi-codex-tools@0.1.0']), [], 'any version counts as present');
+  assert.deepEqual(newDefaultExtensions(['npm:x@1.0.0'], EXTENSION_DEFAULTS), []);
+  assert.deepEqual(newDefaultExtensions(['npm:x@1.0.0'], false), []);
+  assert.deepEqual(newDefaultExtensions([]), []);
+
+  const f = await fixture(t, ['npm:custom-plugin@2.0.0']);
+  const old = f.store.load(f.config.id);
+  delete old.extensionDefaults; // written before this setting existed
+  f.store.write(old);
+  assert.equal(f.invoke(['--rebuild']).status, 0);
+  let saved = f.store.load(f.config.id);
+  assert.deepEqual(saved.extensions, ['npm:custom-plugin@2.0.0', 'npm:pi-codex-tools@0.4.5']);
+  assert.equal(saved.extensionDefaults, EXTENSION_DEFAULTS);
+  saved.extensions = ['npm:custom-plugin@2.0.0'];
+  f.store.write(saved);
+  assert.equal(f.invoke(['--rebuild']).status, 0);
+  assert.deepEqual(f.store.load(f.config.id).extensions, ['npm:custom-plugin@2.0.0'], 'removed stays removed');
+
+  // An old project that already lists it is marked too, so a later removal also sticks.
+  const listed = { ...f.store.load(f.config.id), extensions: ['npm:pi-codex-tools@0.4.5'] };
+  delete listed.extensionDefaults;
+  f.store.write(listed);
+  assert.equal(f.invoke(['--rebuild']).status, 0);
+  assert.equal(f.store.load(f.config.id).extensionDefaults, EXTENSION_DEFAULTS);
+});

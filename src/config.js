@@ -3,7 +3,7 @@ import os from 'node:os';
 import { assert, directory, within, overlap } from './util.js';
 import { DEFAULT_PROXY } from './proxy.js';
 import { validateBergetModelSettings } from './berget-models.js';
-import { DEFAULT_EXTENSIONS, extensionManifest } from './extensions.js';
+import { DEFAULT_EXTENSIONS, EXTENSION_DEFAULTS, extensionManifest } from './extensions.js';
 import { HINTS, SCHEMA_REFERENCE } from './config-schema.js';
 import { validatePublishTargets } from './host-publish.js';
 import { parsePorts } from './ports.js';
@@ -147,6 +147,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'hostGitIdentity',
       'keepGoing',
       'wait',
+      'extensionDefaults',
       'sharedTools',
       'publish',
       'ports',
@@ -230,6 +231,14 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
     assert(typeof config.sharedTools === 'boolean', 'sharedTools must be true or false.');
   if (config.keepGoing !== undefined)
     assert(typeof config.keepGoing === 'boolean', 'keepGoing must be true or false.');
+  if (config.extensionDefaults !== undefined)
+    assert(
+      config.extensionDefaults === false ||
+        (Number.isInteger(config.extensionDefaults) &&
+          config.extensionDefaults >= 1 &&
+          config.extensionDefaults <= EXTENSION_DEFAULTS),
+      `extensionDefaults must be false (never add new default extensions) or 1-${EXTENSION_DEFAULTS}.`,
+    );
   if (config.wait !== undefined)
     assert(typeof config.wait === 'boolean', 'wait must be true or false.');
   if (config.networkPush !== undefined)
@@ -397,6 +406,8 @@ export function completeConfig(input) {
   const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   if (!record(input)) return input;
   const config = structuredClone(input);
+  if (config.extensions === undefined && config.extensionDefaults === undefined)
+    config.extensionDefaults = EXTENSION_DEFAULTS;
   const fill = (target, values) => {
     if (!record(target)) return;
     for (const [key, value] of Object.entries(values))

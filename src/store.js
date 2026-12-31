@@ -151,6 +151,7 @@ export class Store {
           'hostGitIdentity',
           'keepGoing',
           'wait',
+          'extensionDefaults',
           'sharedTools',
           'environment',
           'network',

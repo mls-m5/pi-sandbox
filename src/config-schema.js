@@ -165,6 +165,11 @@ export const PROJECT_SCHEMA = {
       description:
         'Claude only: whenever Claude stops, ask it to continue until its reply ends with a line PIS-DONE (task done or it needs your answer). At most 20 continuations in a row; your own prompt resets the count. Uses model tokens. Same as pis --keep-going for one launch.',
     },
+    extensionDefaults: {
+      oneOf: [{ type: 'integer', minimum: 1 }, { const: false }],
+      description:
+        'How many rounds of pis default Pi extensions this project has seen. When pis adds a new default (e.g. pi-codex-tools), the main agent\'s next start adds it once to "extensions" and raises this number, so removing it there keeps it removed. false: never add new defaults. Missing in older projects means 1.',
+    },
     wait: {
       type: 'boolean',
       default: false,

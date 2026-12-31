@@ -58,7 +58,7 @@ import {
   waitForClaudeReset,
 } from './claude-wait.js';
 import { imagePlan } from './image-plan.js';
-import { withDefaultExtensions } from './extensions.js';
+import { EXTENSION_DEFAULTS, newDefaultExtensions, withDefaultExtensions } from './extensions.js';
 import { REMOTE_HELP, remoteTargetsText, startRemoteServer } from './remote-run.js';
 import {
   assertPortsFree,
@@ -792,14 +792,32 @@ async function launchOnce(store, config, options) {
         progress('Checking Podman and sandbox image…');
         options.startupProgress?.('checking_engine');
         const info = inspectPodman();
+        // New pis default extensions reach older projects once (the main agent saves them).
+        if (!slot && !environment && !options.addDefaultExtensions) {
+          const stored = store.load(config.id, false);
+          const added = newDefaultExtensions(stored.extensions, stored.extensionDefaults);
+          if (stored.extensionDefaults !== false && (stored.extensionDefaults ?? 1) < EXTENSION_DEFAULTS) {
+            const updated = {
+              ...stored,
+              extensions: [...stored.extensions, ...added],
+              extensionDefaults: EXTENSION_DEFAULTS,
+            };
+            await store.save(updated, stored);
+            config = { ...config, extensions: updated.extensions, extensionDefaults: EXTENSION_DEFAULTS };
+            if (added.length)
+              console.error(
+                `pis: added the new default Pi extension${added.length > 1 ? 's' : ''} ${added.join(', ')} to this project. Remove it from "extensions" in pis --edit to turn it off; it is not added again ("extensionDefaults": false stops future additions).`,
+              );
+          }
+        }
         if (options.addDefaultExtensions) {
           assert(
             !environment,
             `This project uses environment ${config.environment}; edit its extensions with pis --env-edit ${config.environment}.`,
           );
           const extensions = withDefaultExtensions(config.extensions);
-          if (!isDeepStrictEqual(extensions, config.extensions)) {
-            const updated = { ...config, extensions };
+          if (!isDeepStrictEqual(extensions, config.extensions) || config.extensionDefaults !== EXTENSION_DEFAULTS) {
+            const updated = { ...config, extensions, extensionDefaults: EXTENSION_DEFAULTS };
             await store.save(updated, config);
             config = updated;
             console.error(
