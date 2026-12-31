@@ -130,6 +130,7 @@ test('real Codex Pi provider: host refresh, synthetic JWT, compressed SSE fallba
   assert.deepEqual(extensionReport.packages, [
     { source: 'npm:pi-web-access@0.40.0', version: '0.40.0' },
     { source: 'npm:pi-subagents@0.88.1', version: '0.88.1' },
+    { source: 'npm:pi-codex-tools@0.4.5', version: '0.4.5' },
   ]);
   assert.ok(extensionReport.tools.includes('subagent') || extensionReport.tools.includes('subagents_enable'));
   assert.equal(received.length, 5);

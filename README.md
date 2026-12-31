@@ -350,7 +350,7 @@ Specify Pi install sources in `pis --edit`—not local installation paths:
 }
 ```
 
-`pi-web-access@0.40.0` and `pi-subagents@0.88.1` are the default packages when the field is missing. The former usage-bar package is no longer installed by default; the host-side GNOME extension in `gnome-codex-usage/` provides quota display instead. The image build runs `pi install` for each source with npm lifecycle scripts disabled. Packages live in the image and load automatically, including when you type `pi` inside `pis --bash`. No repeated `-e` flags or startup downloads are needed for these image packages.
+`pi-web-access@0.40.0`, `pi-subagents@0.88.1` and `pi-codex-tools@0.4.5` are the default packages when the field is missing. `pi-codex-tools` gives OpenAI/Codex models (GPT-5+) Codex's own `apply_patch` diff format instead of Pi's `edit`/`write` (other models are unchanged); existing projects opt in with `pis --rebuild-defaults` or `pis --edit`. Every container gets `PI_TELEMETRY=0`, which turns off extensions' install reports (pi-codex-tools would otherwise send its name, version, OS and Node version once per version). The former usage-bar package is no longer installed by default; the host-side GNOME extension in `gnome-codex-usage/` provides quota display instead. The image build runs `pi install` for each source with npm lifecycle scripts disabled. Packages live in the image and load automatically, including when you type `pi` inside `pis --bash`. No repeated `-e` flags or startup downloads are needed for these image packages.
 
 ```sh
 pis --extensions-list          # Configured image install sources

@@ -89,7 +89,7 @@ test('rebuild-defaults parsing is explicit build-only action with normal project
 
 test('adding defaults retains source order, custom packages and explicit pins', () => {
   const sources = ['npm:custom-plugin@2.0.0', 'npm:pi-web-access@0.1.0'];
-  assert.deepEqual(withDefaultExtensions(sources), [...sources, 'npm:pi-subagents@0.88.1']);
+  assert.deepEqual(withDefaultExtensions(sources), [...sources, 'npm:pi-subagents@0.88.1', 'npm:pi-codex-tools@0.4.5']);
   assert.deepEqual(sources, ['npm:custom-plugin@2.0.0', 'npm:pi-web-access@0.1.0']);
   assert.deepEqual(withDefaultExtensions([]), DEFAULT_EXTENSIONS);
   assert.deepEqual(withDefaultExtensions(DEFAULT_EXTENSIONS), DEFAULT_EXTENSIONS);
@@ -104,7 +104,7 @@ test('explicit default rebuild adds missing extensions, preserves the rest and f
   const original = f.store.load(f.config.id);
   const result = f.invoke(['--project', f.config.id, '--rebuild-defaults']);
   assert.equal(result.status, 0, result.stderr);
-  const expected = [...original.extensions, 'npm:pi-subagents@0.88.1'];
+  const expected = [...original.extensions, 'npm:pi-subagents@0.88.1', 'npm:pi-codex-tools@0.4.5'];
   assert.deepEqual(f.store.load(f.config.id), { ...original, extensions: expected });
   assert.deepEqual(
     JSON.parse(fs.readFileSync(f.manifest)).map((entry) => entry.source),

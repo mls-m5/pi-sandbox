@@ -36,6 +36,7 @@ The default image sources are:
 | --- | --- |
 | `npm:pi-web-access@0.40.0` | Web search, source checking, content fetching, and stored-result retrieval |
 | `npm:pi-subagents@0.88.1` | Explicitly invoked Pi child-agent delegation and workflows |
+| `npm:pi-codex-tools@0.4.5` | Codex `apply_patch` (raw patch format as an OpenAI grammar tool) for GPT-5+ models on OpenAI/Codex; hides `edit`/`write` declarations for those models only. Follows symlinks like Pi's own tools. Install telemetry off via `PI_TELEMETRY=0`. |
 
 The former `pi-usage-bar-focus` package is intentionally not a default because its Codex percentage display is unreliable. Quota display is provided by the host-side `gnome-codex-usage/` extension instead.
 

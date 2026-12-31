@@ -476,6 +476,8 @@ export function launchArgs(
       `${proxy.directory}/auth.json:${CONTAINER_HOME}/.pi/agent/auth.json:ro${sharedLabel}`,
     );
   }
+  // Pi extensions' own usage reports (e.g. install telemetry) stay off in the sandbox.
+  args.push('--env', 'PI_TELEMETRY=0');
   for (const variable of ['TERM', 'COLORTERM'])
     if (process.env[variable]) args.push('--env', variable);
   args.push(
