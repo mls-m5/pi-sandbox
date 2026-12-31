@@ -9,6 +9,8 @@ import { Store } from '../src/store.js';
 import { defaults, validate } from '../src/config.js';
 import { parse } from '../src/cli.js';
 import {
+  BRACKETED_PASTE_OFF,
+  BRACKETED_PASTE_ON,
   agentCommand,
   followMainAgent,
   parseAgents,
@@ -204,6 +206,25 @@ test('backends, stop and the slot watchdog', async t => {
   assert.deepEqual(ok, ['web']);
   assert.match(notes.join('\n'), /could not start bad in the background: boom/);
   assert.deepEqual(await startAgents(store, { ...config, sessions: 'tmux' }, [{ name: 'web' }], { notify: m => notes.push(m) }).catch(e => e.message), process.env.PATH.split(':').some(d => fs.existsSync(path.join(d, 'tmux'))) ? ['web'] : []);
+});
+
+test('dtach attach turns bracketed paste on for the agent and off after detaching', async t => {
+  const { bin, home, runtime } = fixture(t);
+  const before = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = runtime;
+  t.after(() => { if (before === undefined) delete process.env.XDG_RUNTIME_DIR; else process.env.XDG_RUNTIME_DIR = before; });
+  const log = path.join(home, 'dtach.log');
+  fs.writeFileSync(path.join(bin, 'dtach'), `#!${process.execPath}
+    require('fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+  `, { mode: 0o700 });
+  const backend = sessionBackend('dtach', { PATH: bin });
+  const written = [];
+  await backend.attach('pis-abc12-main', { output: { isTTY: true, write: (text) => written.push(text) } });
+  assert.deepEqual(written, [BRACKETED_PASTE_ON, BRACKETED_PASTE_OFF]);
+  assert.equal(JSON.parse(fs.readFileSync(log, 'utf8').trim())[0], '-a');
+  const piped = [];
+  await backend.attach('pis-abc12-main', { output: { isTTY: false, write: (text) => piped.push(text) } });
+  assert.deepEqual(piped, [], 'no terminal codes into a pipe');
 });
 
 test('matmux backend: detached start through env, names list, attach by name', async t => {

@@ -124,9 +124,23 @@ function dtachBackend(program) {
       });
       assert(code === 0, `dtach could not start ${name}.`);
     },
-    attach: (name) => run(program, ['-a', socket(name), '-r', 'winch']),
+    // dtach does not replay terminal modes the agent set before this attach. Both agents' TUIs
+    // use bracketed paste, so turn it on here: otherwise every pasted line arrives as Enter and
+    // Pi submits each one separately. Turned off again when detached (the shell sets its own).
+    async attach(name, { output = process.stdout } = {}) {
+      const tty = Boolean(output.isTTY);
+      if (tty) output.write(BRACKETED_PASTE_ON);
+      try {
+        return await run(program, ['-a', socket(name), '-r', 'winch']);
+      } finally {
+        if (tty) output.write(BRACKETED_PASTE_OFF);
+      }
+    },
   };
 }
+
+export const BRACKETED_PASTE_ON = '\x1b[?2004h';
+export const BRACKETED_PASTE_OFF = '\x1b[?2004l';
 
 function tmuxBackend(program) {
   const target = (name) => `=${name}`;

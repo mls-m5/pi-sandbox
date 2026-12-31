@@ -38,7 +38,7 @@ pis --down                  # stop all agents of the project (slots first, then 
 - A slot that cannot start (a missing dtach/tmux, a failing session start, a failed build of the other agent type's image) is reported and recorded; the main agent and the other slots start anyway.
 - If a background agent fails to start, its message is kept (`$XDG_RUNTIME_DIR/pis-sessions/NAME.error`) and shown by `pis --ps` and `pis --attach`.
 - Sessions are named `pis-<project id>-<agent>`; dtach sockets live in `$XDG_RUNTIME_DIR/pis-sessions` (private, 0700; without `XDG_RUNTIME_DIR`, `/tmp/pis-UID/pis-sessions`, refused unless both folders are real folders owned by you). Sessions inherit your host environment (SSH agent etc.), as a terminal would; nothing about them enters the container.
-- With dtach, output that arrived while detached is not replayed into your scrollback; the agent redraws its screen on attach (`-r winch`).
+- With dtach, output that arrived while detached is not replayed into your scrollback; the agent redraws its screen on attach (`-r winch`). dtach also does not replay terminal modes the agent set before you attached; `pis --attach` turns on bracketed paste itself (and off when you detach), so pasting several lines into Pi arrives as one paste instead of one submitted message per line. Other modes (for example the kitty keyboard protocol) are not restored.
 
 ## Verification
 
