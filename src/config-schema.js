@@ -163,7 +163,7 @@ export const PROJECT_SCHEMA = {
       type: 'boolean',
       default: false,
       description:
-        'Claude only: whenever Claude stops, ask it to continue until its reply ends with a line PIS-DONE (task done; pis then checks the task list of Claude and asks once about unfinished items) or PIS-ASK (it needs your answer or input; always stops). At most 20 continuations in a row; your own prompt resets the count. Uses model tokens. Same as pis --keep-going for one launch.',
+        'Claude only: whenever Claude stops, ask it to continue until its reply ends with a line PIS-DONE (task done; only with no unfinished items on its task list) or PIS-ASK (it needs your answer or input; the first time pis asks it to do other work meanwhile, the second stops). PIS-WAIT idles only while its own background agents or shells run. At most 20 continuations in a row; your own prompt resets the count. Uses model tokens. Same as pis --keep-going for one launch.',
     },
     codexCompactPercent: {
       type: 'integer',

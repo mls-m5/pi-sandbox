@@ -11,8 +11,10 @@ import {
   STOP_WORD,
   decide,
   lastAssistantText,
+  ASK_REASON,
+  WAIT_REASON,
   openTasks,
-  tasksKey,
+  transcriptState,
   saysDone,
 } from '../src/runtime/claude-keep-going.mjs';
 import { claudeSettings } from '../src/claude-code.js';
@@ -31,23 +33,39 @@ test('only a final line that is exactly the stop word ends keep-going', () => {
 
 test('Stop continues until the stop word, bounded, and failures or unknown text never continue', () => {
   const going = decide({ event: 'Stop', text: 'Implemented part 1.', count: 0 });
-  assert.deepEqual(going, { count: 1, output: { decision: 'block', reason: CONTINUE_REASON } });
-  assert.deepEqual(decide({ event: 'Stop', text: `ok\n${STOP_WORD}`, count: 5 }), { count: 0 });
-  // PIS-WAIT: idle while own subagents/background tasks run; no continuation, count kept.
-  assert.deepEqual(decide({ event: 'Stop', text: 'Started 3 subagents.\nPIS-WAIT', count: 4 }), { count: 4 });
+  assert.deepEqual(going, { count: 1, nudged: false, output: { decision: 'block', reason: CONTINUE_REASON } });
+  assert.deepEqual(decide({ event: 'Stop', text: `ok\n${STOP_WORD}`, count: 5 }), { count: 0, nudged: false });
+  // PIS-WAIT: idle only while own background work runs (count kept); otherwise continue.
+  assert.deepEqual(decide({ event: 'Stop', text: 'Started 3 subagents.\nPIS-WAIT', count: 4, running: ['a1'] }), { count: 4, nudged: false });
+  assert.equal(decide({ event: 'Stop', text: 'Waiting.\nPIS-WAIT', count: 4 }).output.reason, WAIT_REASON);
   assert.equal(decide({ event: 'Stop', text: 'I will say PIS-WAIT later.\nmore', count: 0 }).output.decision, 'block');
   assert.match(CONTINUE_REASON, /PIS-WAIT/);
-  assert.deepEqual(decide({ event: 'Stop', text: undefined, count: 2 }), { count: 0 });
-  assert.deepEqual(decide({ event: 'Stop', text: 'API Error: 529 overloaded', count: 1 }), { count: 0 });
-  assert.deepEqual(decide({ event: 'Stop', text: 'Claude AI usage limit reached|1700000000', count: 1 }), { count: 0 });
+  assert.match(CONTINUE_REASON, /PIS-ASK/);
+  assert.deepEqual(decide({ event: 'Stop', text: undefined, count: 2 }), { count: 0, nudged: false });
+  assert.deepEqual(decide({ event: 'Stop', text: 'API Error: 529 overloaded', count: 1 }), { count: 0, nudged: false });
+  assert.deepEqual(decide({ event: 'Stop', text: 'Claude AI usage limit reached|1700000000', count: 1 }), { count: 0, nudged: false });
   const capped = decide({ event: 'Stop', text: 'more', count: DEFAULT_MAX });
   assert.equal(capped.count, 0);
   assert.equal(capped.output.decision, undefined);
   assert.match(capped.output.systemMessage, /stopped after 20/);
   assert.equal(decide({ event: 'Stop', text: 'more', count: 2, max: 2 }).output.decision, undefined);
-  // The user's own prompt resets the bound; SessionStart explains the rule in advance.
-  assert.deepEqual(decide({ event: 'UserPromptSubmit', count: 7 }), { count: 0 });
+  // The user's own prompt resets the bound and the PIS-ASK nudge; SessionStart explains the rules.
+  assert.deepEqual(decide({ event: 'UserPromptSubmit', count: 7, nudged: true }), { count: 0, nudged: false });
   assert.match(decide({ event: 'SessionStart' }).output.hookSpecificOutput.additionalContext, new RegExp(STOP_WORD));
+});
+
+test('PIS-ASK first asks for other work meanwhile, the next PIS-ASK stops; PIS-DONE needs an empty task list', () => {
+  const ask = decide({ event: 'Stop', text: 'Which database?\nPIS-ASK', count: 0 });
+  assert.deepEqual(ask, { count: 1, nudged: true, output: { decision: 'block', reason: ASK_REASON } });
+  assert.deepEqual(decide({ event: 'Stop', text: 'Still need the database choice.\nPIS-ASK', count: 1, nudged: true }), { count: 0, nudged: true });
+  assert.equal(decide({ event: 'Stop', text: 'I will say PIS-ASK.\nmore', count: 0 }).output.decision, 'block');
+  const open = [{ id: '2', subject: 'Test', status: 'pending' }];
+  const done = decide({ event: 'Stop', text: `done\n${STOP_WORD}`, count: 0, open });
+  assert.equal(done.output.decision, 'block');
+  assert.match(done.output.reason, /still has 1:\n- \[pending\] Test/);
+  assert.equal(decide({ event: 'Stop', text: `Really done.\n${STOP_WORD}`, count: 1, open }).output.decision, 'block', 'no way around open items but the bound');
+  assert.equal(decide({ event: 'Stop', text: `x\n${STOP_WORD}`, count: DEFAULT_MAX, open }).output.decision, undefined);
+  assert.deepEqual(decide({ event: 'Stop', text: `x\n${STOP_WORD}`, count: 0, open: [] }), { count: 0, nudged: false });
 });
 
 test('the last assistant text is read from the transcript tail, skipping tool entries and bad lines', () => {
@@ -67,7 +85,7 @@ test('the last assistant text is read from the transcript tail, skipping tool en
     assert.equal(lastAssistantText(path.join(dir, 'missing.jsonl')), undefined);
     // A usage-limit/API failure recorded by Claude Code must read as a failure, not as "not done".
     fs.appendFileSync(file, JSON.stringify({ type: 'assistant', isApiErrorMessage: true, message: { model: '<synthetic>', content: [{ type: 'text', text: 'You have hit your limit' }] } }) + '\n');
-    assert.deepEqual(decide({ event: 'Stop', text: lastAssistantText(file), count: 0 }), { count: 0 });
+    assert.deepEqual(decide({ event: 'Stop', text: lastAssistantText(file), count: 0 }), { count: 0, nudged: false });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -89,13 +107,14 @@ test('the hook process blocks a stop and counts consecutive continuations per se
   }
 });
 
-test('PIS-DONE with unfinished items on Claude\'s task list continues once per set of items', () => {
+test('task list and running background work are read from the transcript; the hook process keeps its state', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pis-keep-going-tasks-'));
   const session = `tasks-${process.pid}-${Date.now()}`;
   try {
     const file = path.join(dir, 't.jsonl');
     const use = (name, input, id = name) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
     const result = (id, toolUseResult) => ({ type: 'user', toolUseResult, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+    const notify = (id, status) => ({ type: 'user', message: { content: `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n</task-notification>` } });
     const write = (lines) => fs.writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
     // TodoWrite: the latest list counts.
     write([
@@ -114,31 +133,32 @@ test('PIS-DONE with unfinished items on Claude\'s task list continues once per s
     assert.deepEqual(openTasks(file).map((task) => task.subject), ['Test']);
     write([result('l', { tasks: [{ id: '7', subject: 'Listed', status: 'pending', blockedBy: [] }, { id: '8', subject: 'Done', status: 'completed', blockedBy: [] }] })]);
     assert.deepEqual(openTasks(file).map((task) => task.subject), ['Listed']);
-    assert.deepEqual(openTasks(path.join(dir, 'missing.jsonl')), []);
+    assert.deepEqual(transcriptState(path.join(dir, 'missing.jsonl')), { open: [], running: [] });
+    // Background work: shells, async agents and monitors run until notified or stopped.
+    write([
+      result('b1', { stdout: '', backgroundTaskId: 'shell1' }),
+      result('b2', { status: 'async_launched', agentId: 'agent1', description: 'review', prompt: 'x', outputFile: '/tmp/x' }),
+      result('b3', { taskId: 'mon1', timeoutMs: 300000 }),
+      result('b4', { stdout: '', backgroundTaskId: 'shell2' }),
+      notify('shell1', 'completed'),
+      result('s', { message: 'stopped', task_id: 'mon1', task_type: 'monitor' }),
+    ]);
+    assert.deepEqual(transcriptState(file).running.sort(), ['agent1', 'shell2']);
+    write([result('b1', { stdout: '', backgroundTaskId: 'shell1' }), notify('shell1', 'failed')]);
+    assert.deepEqual(transcriptState(file).running, []);
 
-    // The decision: open items block PIS-DONE once; the same items asked again let it stop.
-    const open = [{ id: '2', subject: 'Test', status: 'pending' }];
-    const first = decide({ event: 'Stop', text: `done\n${STOP_WORD}`, count: 0, open });
-    assert.equal(first.output.decision, 'block');
-    assert.match(first.output.reason, /1 unfinished item:\n- \[pending\] Test/);
-    assert.deepEqual(decide({ event: 'Stop', text: `Test is blocked on the user.\n${STOP_WORD}`, count: 1, open, asked: first.asked }), { count: 0 });
-    assert.equal(decide({ event: 'Stop', text: `x\n${STOP_WORD}`, count: 0, open: [...open, { id: '9', subject: 'New', status: 'pending' }], asked: first.asked }).output.decision, 'block', 'new open items ask again');
-    assert.deepEqual(decide({ event: 'Stop', text: `x\n${STOP_WORD}`, count: DEFAULT_MAX, open }), { count: 0 }, 'the bound still applies');
-    assert.deepEqual(decide({ event: 'Stop', text: `x\n${STOP_WORD}`, count: 0, open: [] }), { count: 0 });
-    // Needing the user's input always stops, open items or not.
-    assert.deepEqual(decide({ event: 'Stop', text: 'Which database should I use?\nPIS-ASK', count: 3, open }), { count: 0 });
-    assert.equal(decide({ event: 'Stop', text: 'I will say PIS-ASK.\nmore', count: 0 }).output.decision, 'block');
-    assert.match(CONTINUE_REASON, /PIS-ASK/);
-
-    // The hook process reads the transcript and remembers what it asked, until the user's prompt.
-    write([use('TodoWrite', { todos: [{ content: 'Update docs', status: 'pending', activeForm: 'x' }] }, 'b')]);
+    // The hook process: PIS-ASK nudges once, until the user's prompt; PIS-WAIT needs running work.
     const run = (input) => spawnSync(process.execPath, [script], { input: JSON.stringify(input), encoding: 'utf8', env: { PATH: process.env.PATH } });
-    const stop = { hook_event_name: 'Stop', session_id: session, transcript_path: file, last_assistant_message: `x\n${STOP_WORD}` };
-    assert.match(JSON.parse(run(stop).stdout).reason, /Update docs/);
-    assert.equal(run(stop).stdout, '', 'answered for the same items: may stop');
+    const stop = (message) => ({ hook_event_name: 'Stop', session_id: session, transcript_path: file, last_assistant_message: message });
+    assert.equal(JSON.parse(run(stop('Which one?\nPIS-ASK')).stdout).reason, ASK_REASON);
+    assert.equal(run(stop('Which one?\nPIS-ASK')).stdout, '', 'the second PIS-ASK stops');
     run({ hook_event_name: 'UserPromptSubmit', session_id: session });
-    assert.equal(JSON.parse(run(stop).stdout).decision, 'block', 'a new prompt starts over');
-    assert.equal(typeof tasksKey(open), 'string');
+    assert.equal(JSON.parse(run(stop('Which one?\nPIS-ASK')).stdout).reason, ASK_REASON, 'a new prompt starts over');
+    assert.equal(JSON.parse(run(stop('Waiting.\nPIS-WAIT')).stdout).reason, WAIT_REASON);
+    write([result('b1', { stdout: '', backgroundTaskId: 'shell9' })]);
+    assert.equal(run(stop('Waiting.\nPIS-WAIT')).stdout, '');
+    write([use('TodoWrite', { todos: [{ content: 'Update docs', status: 'pending', activeForm: 'x' }] }, 'b')]);
+    assert.match(JSON.parse(run(stop(`x\n${STOP_WORD}`)).stdout).reason, /Update docs/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     for (const ext of ['count', 'asked']) fs.rmSync(`/tmp/pis-keep-going/${session}.${ext}`, { force: true });

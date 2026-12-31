@@ -11,8 +11,11 @@ export const ASK_WORD = 'PIS-ASK';
 export const DEFAULT_MAX = 20;
 const COUNTER_DIR = '/tmp/pis-keep-going';
 
-export const START_CONTEXT = `[pis keep-going] This session runs in keep-going mode: when you stop, pis asks you to continue. When the whole task is done and verified, end your reply with a final line containing exactly ${STOP_WORD}. Keep your task list (todos/tasks) current: pis checks it when you write ${STOP_WORD} and asks you to continue with unfinished items or say why they stay open. When you cannot continue without the user's answer or input (a decision, a missing fact, access), ask your question and end with a final line containing exactly ${ASK_WORD} instead; that always stops. If you are only waiting for background work you started that will notify you when it finishes (subagents, background tasks), end with a final line containing exactly ${WAIT_WORD} instead of sleeping.`;
-export const CONTINUE_REASON = `[pis keep-going] Do not stop yet. If anything in the task remains (implementation, tests, verification, cleanup, committing), continue working on it now. When the whole task is done and verified, end your reply with a final line containing exactly ${STOP_WORD}; if you cannot continue without the user's answer or input, ask and end with a final line containing exactly ${ASK_WORD}. If you are only waiting for background work you started that will notify you when it finishes (subagents, background tasks), end with a final line containing exactly ${WAIT_WORD} instead of sleeping.`;
+const RULES = `End a reply with exactly one of these as its final line: ${STOP_WORD} when the whole task is done and verified (only with no unfinished items on your task list; pis checks it), ${ASK_WORD} when you cannot continue without the user's answer or input (ask your question above it), ${WAIT_WORD} only while your own background agents or background shells are still running (they wake you when they finish). Keep your task list (todos/tasks) current.`;
+export const START_CONTEXT = `[pis keep-going] This session runs in keep-going mode: when you stop, pis asks you to continue. ${RULES}`;
+export const CONTINUE_REASON = `[pis keep-going] Do not stop yet. If anything in the task remains (implementation, tests, verification, cleanup, committing), continue working on it now. ${RULES}`;
+export const ASK_REASON = `[pis keep-going] Before stopping for the user's answer: is there other work in this task you can do meanwhile without that answer (other items, tests, docs, preparing both alternatives)? If so, do it now. If not, or when that is done, ask again and end with ${ASK_WORD}; then you may stop.`;
+export const WAIT_REASON = `[pis keep-going] ${WAIT_WORD} is only for waiting on your own background agents or shells, and none of them is running now. Continue the task, or end with ${STOP_WORD} (done) or ${ASK_WORD} (you need the user).`;
 
 /** The last non-empty line of the reply is exactly the stop word (quotes elsewhere do not count). */
 function lastLine(text) {
@@ -79,10 +82,12 @@ export function lastAssistantText(file, maxBytes = 2 * 1024 * 1024) {
 }
 
 /**
- * Claude's own task list from its transcript: the latest TodoWrite list plus tasks from
- * TaskCreate/TaskUpdate/TaskList. Returns the unfinished items ({ id, subject, status }).
+ * From Claude's transcript: its task list (the latest TodoWrite list plus TaskCreate/TaskUpdate/
+ * TaskList tasks) and its background work still running (Bash run_in_background, async agents,
+ * monitors, workflows, until their <task-notification> or TaskStop).
+ * -> { open: [{ id, subject, status }], running: [id] }
  */
-export function openTasks(file, maxBytes = 32 * 1024 * 1024) {
+export function transcriptState(file, maxBytes = 32 * 1024 * 1024) {
   let text;
   try {
     const fd = fs.openSync(file, 'r');
@@ -96,14 +101,18 @@ export function openTasks(file, maxBytes = 32 * 1024 * 1024) {
       fs.closeSync(fd);
     }
   } catch {
-    return [];
+    return { open: [], running: [] };
   }
   let todos = [];
   const tasks = new Map();
+  const background = new Map(); // id -> description, for running background shells/agents/monitors
   const created = new Map(); // tool_use id -> subject, until its result names the task id
   const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').slice(0, 200);
   for (const line of text.split('\n')) {
-    if (!/todo|task/i.test(line)) continue;
+    // Finished background work: <task-notification> with a final status (the line is JSON text).
+    for (const [, id, status] of line.matchAll(/<task-id>([^<]{1,200})<\/task-id>[\s\S]*?<status>([a-z_]{1,40})<\/status>/g))
+      if (status !== 'running') background.delete(id);
+    if (!/todo|task|async_launched|agentId/i.test(line)) continue;
     let entry;
     try {
       entry = JSON.parse(line);
@@ -133,6 +142,12 @@ export function openTasks(file, maxBytes = 32 * 1024 * 1024) {
         created.delete(part.tool_use_id);
       }
     }
+    const run = entry?.toolUseResult;
+    if (run && typeof run === 'object' && entry.type === 'user') {
+      const id = run.backgroundTaskId ?? (run.status === 'async_launched' || run.status === 'remote_launched' ? (run.agentId ?? run.taskId) : undefined) ?? (typeof run.taskId === 'string' && 'timeoutMs' in run ? run.taskId : undefined);
+      if (typeof id === 'string') background.set(id, clean(run.description ?? id));
+      if (typeof run.task_id === 'string' && typeof run.message === 'string') background.delete(run.task_id); // TaskStop
+    }
     // TaskList shows the whole list: it replaces what was pieced together.
     if (Array.isArray(entry?.toolUseResult?.tasks) && entry.toolUseResult.tasks.every((task) => task && typeof task === 'object' && 'status' in task)) {
       tasks.clear();
@@ -140,38 +155,47 @@ export function openTasks(file, maxBytes = 32 * 1024 * 1024) {
         tasks.set(String(task.id), { id: String(task.id), subject: clean(task.subject), status: task.status });
     }
   }
-  return [...todos, ...tasks.values()].filter((task) => task.status !== 'completed');
+  return {
+    open: [...todos, ...tasks.values()].filter((task) => task.status !== 'completed'),
+    running: [...background.keys()],
+  };
 }
+
+/** Unfinished items of Claude's task list (see transcriptState). */
+export const openTasks = (file) => transcriptState(file).open;
 
 export function tasksReason(open) {
   const list = open
     .slice(0, 20)
     .map((task) => `- [${task.status}] ${task.subject || `task ${task.id}`}`)
     .join('\n');
-  return `[pis keep-going] You wrote ${STOP_WORD}, but your task list still has ${open.length} unfinished item${open.length === 1 ? '' : 's'}:\n${list}\nContinue with them now. For any item that should not be done now, update the list (mark it completed when it is really done, or delete it) and state in one line why you stop with it open; then end with ${STOP_WORD} again. If you need the user's answer or input to go on, ask and end with ${ASK_WORD} instead.`;
+  return `[pis keep-going] ${STOP_WORD} is only allowed when your task list is empty of unfinished items, and it still has ${open.length}:\n${list}\nContinue with them now. Mark an item completed only when it is really done; delete one that is no longer part of the task. If you need the user's answer or input to go on, ask and end with ${ASK_WORD} instead.`;
 }
 
-/** Same open items as last time pis asked: Claude has answered for them, so it may stop. */
-export const tasksKey = (open) => open.map((task) => `${task.id}:${task.status}:${task.subject}`).sort().join('\n');
-
 /**
- * Pure decision used by tests: hook input + last reply + consecutive count -> hook output and the
- * new count. Unknown text never forces a continuation (fail towards stopping, not spending).
- * open: unfinished items of Claude's task list; asked: the open items pis already asked about.
+ * Pure decision used by tests: hook event + last reply + state -> hook output and the new state.
+ * state: { count: continuations in a row, nudged: PIS-ASK was already answered with ASK_REASON }.
+ * open/running come from the transcript. Unknown text never forces a continuation.
  */
-export function decide({ event, text, count = 0, max = DEFAULT_MAX, open = [], asked }) {
+export function decide({ event, text, count = 0, nudged = false, max = DEFAULT_MAX, open = [], running = [] }) {
   if (event === 'SessionStart')
-    return { count: 0, output: { hookSpecificOutput: { hookEventName: event, additionalContext: START_CONTEXT } } };
-  if (event === 'UserPromptSubmit') return { count: 0 };
-  if (event !== 'Stop') return { count };
-  if (text !== undefined && saysAsk(text)) return { count: 0 };
-  if (text !== undefined && saysDone(text) && open.length && tasksKey(open) !== asked && count < max)
-    return { count: count + 1, asked: tasksKey(open), output: { decision: 'block', reason: tasksReason(open) } };
-  if (text === undefined || saysDone(text) || FAILURE.test(text.trim())) return { count: 0 };
-  // Allowed to idle without a continuation; the count is kept, so waiting is not a way around it.
-  if (saysWaiting(text)) return { count };
-  if (count >= max) return { count: 0, output: { systemMessage: `pis keep-going: stopped after ${max} continuations without ${STOP_WORD}.` } };
-  return { count: count + 1, output: { decision: 'block', reason: CONTINUE_REASON } };
+    return { count: 0, nudged: false, output: { hookSpecificOutput: { hookEventName: event, additionalContext: START_CONTEXT } } };
+  if (event === 'UserPromptSubmit') return { count: 0, nudged: false };
+  if (event !== 'Stop') return { count, nudged };
+  if (text === undefined || FAILURE.test(text.trim())) return { count: 0, nudged };
+  const block = (reason) =>
+    count >= max
+      ? { count: 0, nudged, output: { systemMessage: `pis keep-going: stopped after ${max} continuations in a row.` } }
+      : { count: count + 1, nudged, output: { decision: 'block', reason } };
+  if (saysAsk(text)) {
+    // The first PIS-ASK: look for other work first. The next one stops.
+    if (nudged) return { count: 0, nudged };
+    return { ...block(ASK_REASON), nudged: true };
+  }
+  if (saysDone(text)) return open.length ? block(tasksReason(open)) : { count: 0, nudged };
+  // Idle while own background work runs; the count is kept, so waiting is not a way around it.
+  if (saysWaiting(text)) return running.length ? { count, nudged } : block(WAIT_REASON);
+  return block(CONTINUE_REASON);
 }
 
 function counterFile(sessionId) {
@@ -208,18 +232,16 @@ async function main() {
       : typeof hook.last_assistant_message === 'string'
         ? hook.last_assistant_message
         : lastAssistantText(hook.transcript_path);
-  const askedFile = file.replace(/\.count$/, '.asked');
-  let asked;
-  try {
-    asked = fs.readFileSync(askedFile, 'utf8');
-  } catch {}
-  const open = event === 'Stop' && text !== undefined && saysDone(text) ? openTasks(hook.transcript_path) : [];
-  const result = decide({ event, text, count: readCount(file), max, open, asked });
+  const nudgedFile = file.replace(/\.count$/, '.asked');
+  const nudged = fs.existsSync(nudgedFile);
+  const needsTranscript = event === 'Stop' && text !== undefined && (saysDone(text) || saysWaiting(text));
+  const { open, running } = needsTranscript ? transcriptState(hook.transcript_path) : { open: [], running: [] };
+  const result = decide({ event, text, count: readCount(file), nudged, max, open, running });
   try {
     fs.mkdirSync(COUNTER_DIR, { recursive: true, mode: 0o700 });
     fs.writeFileSync(file, String(result.count));
-    if (result.asked !== undefined) fs.writeFileSync(askedFile, result.asked);
-    else if (event === 'UserPromptSubmit') fs.rmSync(askedFile, { force: true });
+    if (result.nudged) fs.writeFileSync(nudgedFile, '1');
+    else fs.rmSync(nudgedFile, { force: true });
   } catch {
     /* A lost counter only resets the bound for this session. */
   }
