@@ -174,6 +174,12 @@ This does not scrub old secrets from arbitrary project files, logs, sessions, or
 
 The dummy capability grants permitted subscription usage for the lifetime of its run. Request counts are **not** token/monetary quotas, and container network access is still enabled by default. Stronger general egress restrictions and resource limits remain separate work.
 
+## Context limit for astra and sol
+
+By default Codex projects compact the conversation of **astra and sol models** (`gpt-*-astra`, `gpt-*-sol`) when it reaches **50 %** of the model's context window, instead of Pi's default (about 16k tokens before full): 136k of 272k, 250k of 500k. Other models are unchanged. Change it with `"codexCompactPercent"` in `pis --edit` (10-100; 100 = Pi's own limit).
+
+At every container start pis writes Pi's `compaction.modelOverrides` (`reserveTokens`) in the sandbox `settings.json` for each such model in Pi's bundled model list, so new versions are covered when Pi is updated. It records what it wrote in `pis-compaction.json` next to it; an entry you change yourself is never touched, and lowering to 100 removes only pis's entries. A model that only exists in a newer online catalog than the installed Pi gets Pi's default until the image's Pi is updated. Not verified in a real container session yet.
+
 ## Waiting for quota
 
 `pis --wait-codex` is an opt-in host startup gate: poll usage before creating a container, then resume the latest saved Pi session with a fixed English continuation prompt (uses tokens). It requires a Codex-proxy project and a saved session. For automatic detection during a terminal Pi run, use `pis --auto-wait-codex`: an image-owned extension detects quota-like failures after Pi settles, the host confirms exhaustion, and the same session/branch continues after fresh usage reports quota again. This does not change providers, replay the original task, guarantee the next request succeeds, or bypass permissions/host approvals. Escape, new input or session/model changes cancel a pending continuation. Print/JSON/RPC are unsupported. Ctrl-C cancels. Usage/auth/network failures prevent startup. See [poll timing, locking and session limitations](codex-wait.md).

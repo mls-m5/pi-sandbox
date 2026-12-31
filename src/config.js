@@ -148,6 +148,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'keepGoing',
       'wait',
       'extensionDefaults',
+      'codexCompactPercent',
       'sharedTools',
       'publish',
       'ports',
@@ -238,6 +239,13 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
           config.extensionDefaults >= 1 &&
           config.extensionDefaults <= EXTENSION_DEFAULTS),
       `extensionDefaults must be false (never add new default extensions) or 1-${EXTENSION_DEFAULTS}.`,
+    );
+  if (config.codexCompactPercent !== undefined)
+    assert(
+      Number.isInteger(config.codexCompactPercent) &&
+        config.codexCompactPercent >= 10 &&
+        config.codexCompactPercent <= 100,
+      'codexCompactPercent must be a whole number 10-100 (100 = Pi\'s own limit).',
     );
   if (config.wait !== undefined)
     assert(typeof config.wait === 'boolean', 'wait must be true or false.');

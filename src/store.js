@@ -152,6 +152,7 @@ export class Store {
           'keepGoing',
           'wait',
           'extensionDefaults',
+          'codexCompactPercent',
           'sharedTools',
           'environment',
           'network',

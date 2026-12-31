@@ -272,6 +272,102 @@ function forgetStaleRegistration(repo, dir) {
   }
 }
 
+// Codex astra/sol models compact at PIS_CODEX_COMPACT_PERCENT of their context window (Pi's
+// compaction.modelOverrides). Windows come from Pi's bundled model list in the image. Entries pis
+// wrote are remembered in pis-compaction.json; an entry the user changed is never touched.
+export const CODEX_CATALOGS = [
+  '/usr/local/lib/node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-ai/dist/providers/data/openai-codex.json',
+  '/usr/local/lib/node_modules/@earendil-works/pi-ai/dist/providers/data/openai-codex.json',
+];
+const COMPACT_MODELS = /-(?:astra|sol)$/;
+
+export function codexCompactionTargets(catalog, percent) {
+  const targets = {};
+  for (const group of Object.values(catalog || {}))
+    for (const model of Object.values(group || {})) {
+      if (typeof model?.id !== 'string' || !COMPACT_MODELS.test(model.id)) continue;
+      const window = model.contextWindow;
+      if (!Number.isSafeInteger(window) || window <= 0) continue;
+      targets[`openai-codex/${model.id}`] = window - Math.floor((window * percent) / 100);
+    }
+  return targets;
+}
+
+function readJsonObject(file) {
+  if (!fs.existsSync(file)) return {};
+  const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not an object');
+  return value;
+}
+
+function writeJsonFile(file, value) {
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+export function initializeCompactionSettings(env = process.env, { catalogs = CODEX_CATALOGS } = {}) {
+  if (env.PIS_PROXY_PROVIDER !== 'openai-codex' || env.PIS_CODEX_COMPACT_PERCENT === undefined) return;
+  const percent = Number(env.PIS_CODEX_COMPACT_PERCENT);
+  if (!Number.isInteger(percent) || percent < 10 || percent > 100) return;
+  const source = catalogs.find((file) => fs.existsSync(file));
+  if (!source) return;
+  const dir = env.PI_CODING_AGENT_DIR || path.join(env.HOME, '.pi/agent');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const settingsFile = path.join(dir, 'settings.json');
+  const recordFile = path.join(dir, 'pis-compaction.json');
+  let settings, record, catalog;
+  try {
+    catalog = JSON.parse(fs.readFileSync(source, 'utf8'));
+    settings = readJsonObject(settingsFile);
+    record = readJsonObject(recordFile);
+  } catch {
+    console.error('pis: sandbox Pi settings.json is not valid JSON; the Codex compaction limit was not applied.');
+    return;
+  }
+  const written = record.written && typeof record.written === 'object' ? record.written : {};
+  const targets = percent === 100 ? {} : codexCompactionTargets(catalog, percent);
+  const compaction =
+    settings.compaction && typeof settings.compaction === 'object' && !Array.isArray(settings.compaction)
+      ? settings.compaction
+      : {};
+  const overrides =
+    compaction.modelOverrides && typeof compaction.modelOverrides === 'object' && !Array.isArray(compaction.modelOverrides)
+      ? { ...compaction.modelOverrides }
+      : {};
+  const ours = (key) => {
+    const entry = overrides[key];
+    if (entry === undefined) return true;
+    return (
+      Object.hasOwn(written, key) &&
+      entry && typeof entry === 'object' && Object.keys(entry).length === 1 && entry.reserveTokens === written[key]
+    );
+  };
+  const next = {};
+  let changed = false;
+  for (const key of new Set([...Object.keys(written), ...Object.keys(targets)])) {
+    if (!ours(key)) continue; // the user's own value wins
+    if (Object.hasOwn(targets, key)) {
+      if (overrides[key]?.reserveTokens !== targets[key]) changed = true;
+      overrides[key] = { reserveTokens: targets[key] };
+      next[key] = targets[key];
+    } else if (overrides[key] !== undefined) {
+      delete overrides[key];
+      changed = true;
+    }
+  }
+  if (changed) {
+    const updated = { ...compaction, modelOverrides: overrides };
+    if (!Object.keys(overrides).length) delete updated.modelOverrides;
+    writeJsonFile(settingsFile, { ...settings, compaction: updated });
+  }
+  if (JSON.stringify(next) !== JSON.stringify(written)) writeJsonFile(recordFile, { written: next });
+}
+
 function runGit(args) {
   const result = spawnSync('git', args, { stdio: ['ignore', 'ignore', 'inherit'] });
   return result.status ?? 1;
@@ -281,7 +377,10 @@ async function main() {
   startupProgress('Container started. Preparing sandbox settings…');
   prepareSlotWorktree();
   const extensions = JSON.parse(fs.readFileSync('/opt/pis/extensions.json', 'utf8'));
-  if (!process.env.CLAUDE_CONFIG_DIR) initializeWebSettings(extensions);
+  if (!process.env.CLAUDE_CONFIG_DIR) {
+    initializeWebSettings(extensions);
+    initializeCompactionSettings();
+  }
   const command = imageCommand(process.argv.slice(2), extensions);
   if (!command.length) throw new Error('No sandbox command.');
   if (command[0] === '/usr/local/bin/pis-pi-real' && command[1] === 'list') {
