@@ -124,6 +124,29 @@ test('request budgets, body size, and concurrency are bounded', async t => {
   assert.equal((await running).status, 200);
 });
 
+test('a long answer that keeps streaming is not cut; a silent stream or the overall cap is', async t => {
+  const slow = await fixture(t, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    let sent = 0;
+    const timer = setInterval(() => {
+      res.write(`data: ${sent}\n\n`);
+      if (++sent === 8) { clearInterval(timer); res.end(); }
+    }, 15);
+  }, { timeoutMs: 60 });
+  const long = await slow.request();
+  assert.equal(long.status, 200);
+  assert.ok(long.body.includes('data: 7'), 'streamed for longer than the idle limit and finished');
+
+  const stalled = await fixture(t, (_req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: 0\n\n'); }, { timeoutMs: 40 });
+  await assert.rejects(stalled.request(), 'a stream that stops sending is closed');
+  const capped = await fixture(t, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const timer = setInterval(() => res.write('data: x\n\n'), 10);
+    res.on('close', () => clearInterval(timer));
+  }, { timeoutMs: 60, maxDurationMs: 80 });
+  await assert.rejects(capped.request(), 'the overall cap still ends an endless stream');
+});
+
 test('upstream timeout is generic and disconnect cancels upstream work', async t => {
   const { request } = await fixture(t, () => {}, { timeoutMs: 20 });
   const response = await request();

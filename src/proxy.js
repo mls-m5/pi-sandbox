@@ -170,7 +170,8 @@ export async function startOpenAIProxy({
   upstreamBaseUrl,
   lookup,
   maxBodyBytes = 16 * 1024 * 1024,
-  timeoutMs = 300_000,
+  timeoutMs = 300_000, // without any upstream data (waiting for the answer, or a stalled stream)
+  maxDurationMs = 2 * 60 * 60_000, // a whole request, however long it keeps streaming
 }) {
   assert(
     ['openai', 'openai-codex', 'berget', 'mistral', 'custom', 'ollama', 'anthropic'].includes(
@@ -276,17 +277,28 @@ export async function startOpenAIProxy({
     if (used >= maxRequests) return reply(res, 429, 'Proxy request budget exhausted.');
     concurrent++;
     const controller = new AbortController();
-    const timeout = setTimeout(() => {
+    // Long answers (big compactions, long reasoning) stream for many minutes: only silence
+    // or the overall cap ends a request.
+    const expire = () => {
       reply(res, 504, 'Upstream request timed out.');
       outgoing?.destroy();
-    }, timeoutMs);
-    timeout.unref();
+    };
+    let timeout;
+    const arm = () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(expire, timeoutMs);
+      timeout.unref();
+    };
+    arm();
+    const deadline = setTimeout(expire, maxDurationMs);
+    deadline.unref();
     let outgoing;
     let finished = false;
     const finish = () => {
       if (finished) return;
       finished = true;
       clearTimeout(timeout);
+      clearTimeout(deadline);
       concurrent--;
       controller.abort();
       if (outgoing) {
@@ -456,7 +468,13 @@ export async function startOpenAIProxy({
               : 'application/json',
             'cache-control': 'no-store',
           });
-          pipeline(upstreamResponse, new SecretRedactor(credential.apiKey || token), res, () =>
+          const activity = new Transform({
+            transform(chunk, _encoding, done) {
+              arm();
+              done(null, chunk);
+            },
+          });
+          pipeline(upstreamResponse, activity, new SecretRedactor(credential.apiKey || token), res, () =>
             finish(),
           );
         },

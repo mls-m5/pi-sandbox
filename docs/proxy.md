@@ -209,7 +209,7 @@ The Codex usage endpoint returns only validated numeric quota/reset windows and 
 - `maxConcurrent`: simultaneous accepted requests/uploads, default 4, configurable 1–64.
 - Request body limit: 16 MiB; POST bodies must be JSON with a model. Codex zstd requests are decompressed with the same output limit before validation; unsupported request/response encodings fail closed.
 - Response limit: 64 MiB.
-- Per-request total timeout: five minutes, including streaming; request/header upload timeouts are also bounded.
+- Per-request timeouts: five minutes **without any data** from the provider (waiting for the answer or a stalled stream), and two hours for a whole request however long it keeps streaming. Until 2026-12 this was five minutes in total, which cut long answers such as auto-compaction of a large context ("terminated: other side closed (UND_ERR_SOCKET)", then "Auto-compaction cancelled"). Request/header upload timeouts are also bounded.
 
 The proxy rebuilds upstream headers rather than forwarding cookies, client-supplied organization/project/account headers, Host, proxy authorization, or forwarding headers. Berget and custom credentials are treated as opaque printable API keys; the proxy does not assume OpenAI's `sk-` prefix. Codex account identity is derived from the current real host token, never a client header. Redirects are never followed. Upstream non-success bodies and headers are not exposed; errors report a generic status instead. Successful SSE/JSON responses stream with backpressure, with exact occurrences of the real key redacted even across chunk boundaries.
 
