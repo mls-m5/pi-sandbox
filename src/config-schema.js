@@ -165,6 +165,12 @@ export const PROJECT_SCHEMA = {
       description:
         'Claude only: whenever Claude stops, ask it to continue until its reply ends with a line PIS-DONE (task done or it needs your answer). At most 20 continuations in a row; your own prompt resets the count. Uses model tokens. Same as pis --keep-going for one launch.',
     },
+    wait: {
+      type: 'boolean',
+      default: false,
+      description:
+        'On a usage limit, wait for the reset and continue by itself, at every normal start (main agent and background slots): Codex projects get --auto-wait-codex (the host confirms the quota is spent, waits until 5 min after the reset, then sends one continuation), Claude gets --wait-claude. Launches where it cannot run (print mode, --exec, no terminal) start without it. Same as pis --wait for one launch. Uses model quota when it continues.',
+    },
     networkPush: {
       type: 'boolean',
       default: true,

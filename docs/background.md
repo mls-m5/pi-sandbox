@@ -32,6 +32,7 @@ pis --down                  # stop all agents of the project (slots first, then 
 - The slots it started are stopped when the main `pis` ends. A restart after an approved push or package (same `pis` process) does not count. Autostarted slots also watch the main agent's `pis` process (`PIS_FOLLOW_PID`, with its start time) every 5 s and stop themselves if it is gone, e.g. when its terminal was closed.
 - `pis --up` while the main agent already runs (in a terminal or session) only starts the missing slots, tied to that main agent.
 - Stopping means SIGTERM to the agent's `pis` process, found through its own lock (`project.lock` or `slots/NAME/agent.lock`, with pid and start time), which stops its container normally. `--down` waits up to 20 s per round.
+- With `"wait": true` in the project, background agents also wait out usage limits and continue by themselves (Codex main agent and Claude agents; see [codex-wait.md](codex-wait.md)).
 - Approval questions (Git push, apt packages, publish) appear in **that agent's session**; attach to answer them. A background agent waits there until you do.
 - The main agent and its slots start at the same moment; the short registry lock each `pis` takes at start is retried for up to 15 s instead of failing at once (before 2026-12-27 a slot could fail with `Resource is busy (…/registry.lock)`).
 - A slot that cannot start (a missing dtach/tmux, a failing session start, a failed build of the other agent type's image) is reported and recorded; the main agent and the other slots start anyway.

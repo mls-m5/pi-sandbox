@@ -146,6 +146,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'claudeModel',
       'hostGitIdentity',
       'keepGoing',
+      'wait',
       'sharedTools',
       'publish',
       'ports',
@@ -229,6 +230,8 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
     assert(typeof config.sharedTools === 'boolean', 'sharedTools must be true or false.');
   if (config.keepGoing !== undefined)
     assert(typeof config.keepGoing === 'boolean', 'keepGoing must be true or false.');
+  if (config.wait !== undefined)
+    assert(typeof config.wait === 'boolean', 'wait must be true or false.');
   if (config.networkPush !== undefined)
     assert(typeof config.networkPush === 'boolean', 'networkPush must be true or false.');
   if (config.networkWake !== undefined)

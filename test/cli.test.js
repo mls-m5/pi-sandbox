@@ -161,4 +161,11 @@ test('--wait selects the usage-limit wait of the agent in use', async () => {
   assert.deepEqual(waitMode({ agent: 'claude', credentials: { proxy: { provider: 'openai-codex' } } }), { waitClaude: true });
   assert.deepEqual(waitMode({ agent: 'pi', credentials: { proxy: { provider: 'openai-codex' } } }), { autoWaitCodex: true });
   assert.throws(() => waitMode({ agent: 'pi', credentials: { proxy: { provider: 'berget' } } }), /--wait needs Claude/);
+  const { configWait } = await import('../src/cli.js');
+  const codex = { wait: true, agent: 'pi', credentials: { proxy: { provider: 'openai-codex' } } };
+  assert.deepEqual(configWait(codex, parse([])), { autoWaitCodex: true, waitFromConfig: true });
+  assert.deepEqual(configWait({ ...codex, agent: 'claude' }, parse([])), { waitClaude: true, waitFromConfig: true });
+  assert.deepEqual(configWait({ ...codex, wait: false }, parse([])), {});
+  assert.deepEqual(configWait({ ...codex, credentials: { proxy: { provider: 'berget' } } }, parse([])), {}, 'no wait for other providers, no error');
+  for (const args of [['--bash'], ['--exec', '--', 'ls'], ['--list'], ['--auto-wait-codex']]) assert.deepEqual(configWait(codex, parse(args)), {}, args.join(' '));
 });

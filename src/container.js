@@ -703,6 +703,7 @@ async function launchOnce(store, config, options) {
         if (slot) {
           assert(slotConfig, `Unknown agent slot ${slot}; start it with pis --slot ${slot} to create it.`);
           if (!options.agent && slotConfig.agent) config = { ...config, agent: slotConfig.agent };
+          if (options.waitFromConfig) options.autoWaitCodex = false; // Codex slots: no auto-wait yet
           assert(
             !options.waitCodex && !options.autoWaitCodex && !options.buildOnly,
             'Agent slots do not support --wait-codex, --auto-wait-codex or build commands.',
@@ -728,7 +729,12 @@ async function launchOnce(store, config, options) {
             'Default-extension rebuild requires the configured Pi agent and build-only mode.',
           );
         if (options.autoWaitCodex)
-          validateCodexAuto(config, options, piCommand(options.args, options.fresh));
+          try {
+            validateCodexAuto(config, options, piCommand(options.args, options.fresh));
+          } catch (error) {
+            if (!options.waitFromConfig) throw error;
+            options.autoWaitCodex = false; // "wait" in the project: this launch cannot wait
+          }
         if (options.waitCodex) {
           validateCodexWait(config, options);
           requireSavedPiSession(store, config.id);

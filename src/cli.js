@@ -620,6 +620,23 @@ export function waitMode(config) {
   );
 }
 
+/** "wait": true in the project: the same wait at every normal start, skipped where it cannot run. */
+export function configWait(config, options) {
+  if (
+    config.wait !== true ||
+    options.action !== 'run' ||
+    options.mode !== 'pi' ||
+    options.waitClaude ||
+    options.autoWaitCodex
+  )
+    return {};
+  try {
+    return { ...waitMode(config), waitFromConfig: true };
+  } catch {
+    return {};
+  }
+}
+
 export async function main(argv = process.argv.slice(2)) {
   process.umask(0o077);
   const options = parse(argv);
@@ -1091,7 +1108,7 @@ export async function main(argv = process.argv.slice(2)) {
     !options.keepGoing || config.agent === 'claude',
     '--keep-going needs the Claude agent (--claude or project agent claude).',
   );
-  const waitOptions = options.wait ? waitMode(config) : {};
+  const waitOptions = options.wait ? waitMode(config) : configWait(config, options);
   assert(
     !options.waitClaude || config.agent === 'claude',
     '--wait-claude needs the Claude agent (--claude or project agent claude).',

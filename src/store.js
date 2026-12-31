@@ -150,6 +150,7 @@ export class Store {
           'claudeModel',
           'hostGitIdentity',
           'keepGoing',
+          'wait',
           'sharedTools',
           'environment',
           'network',

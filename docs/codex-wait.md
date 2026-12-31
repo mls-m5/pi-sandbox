@@ -30,6 +30,8 @@ pis --fresh --auto-wait-codex -- "Continue implementing and testing the agreed p
 pis --wait-codex --auto-wait-codex
 ```
 
+To have it at **every start** without the flag, set `"wait": true` in `pis --edit`. A plain `pis`, `pis --up` and `pis --agents ...` then wait and continue by themselves: Codex main agents get `--auto-wait-codex`, Claude agents and Claude slots get `--wait-claude`. A launch where waiting cannot run (print/JSON/RPC, `--bash`/`--exec`, no terminal, a provider without a usage check) starts normally without it instead of failing. Codex (Pi) slots do not wait yet; only the main Codex agent does. `--wait` on the command line still works for a single launch.
+
 Automatic mode requires a **terminal Pi session**, saved sessions and extensions enabled, and the Codex host proxy. An initial prompt, `--fresh` and explicit Pi session selectors are supported. Claude, shell/exec, Pi management commands, print/JSON/RPC, `--no-session`, `--no-extensions` and custom stdio are rejected. The flag is CLI-only and does not alter project defaults. Starting the updated wrapper may rebuild the image to install its image-owned extension.
 
 ### Detection and continuation
