@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { codexCompactionTargets, imageCommand, initializeCompactionSettings, initializeWebSettings, startupProgress } from '../src/runtime/image-entry.mjs';
+import { codexCompactionTargets, imageCommand, initializeCompactionSettings, initializePiSettings, initializeWebSettings, startupProgress } from '../src/runtime/image-entry.mjs';
 import { usageProxyRequest } from '../src/runtime/fetch-bridge.mjs';
 import { extensionManifest } from '../src/extensions.js';
 import { imagePlan } from '../src/container.js';
@@ -135,4 +135,23 @@ test('Codex models compact before their price limit only when Pi would pass it; 
   fs.writeFileSync(path.join(agent, 'settings.json'), '{broken');
   run('price');
   assert.equal(fs.readFileSync(path.join(agent, 'settings.json'), 'utf8'), '{broken');
+});
+
+test('queued steering and follow-up messages go to Pi together; values already set are kept', t => {
+  const agent = fs.mkdtempSync('/tmp/pis-pi-settings-');
+  t.after(() => fs.rmSync(agent, { recursive: true, force: true }));
+  const file = path.join(agent, 'settings.json');
+  const env = { PI_CODING_AGENT_DIR: agent };
+  initializePiSettings(env); // a new agent: no settings yet
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { steeringMode: 'all', followUpMode: 'all' });
+  // An existing agent: unrelated settings stay, an explicit choice wins.
+  fs.writeFileSync(file, JSON.stringify({ theme: 'dark', followUpMode: 'one-at-a-time', compaction: { keepRecentTokens: 30000 } }));
+  initializePiSettings(env);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { theme: 'dark', followUpMode: 'one-at-a-time', compaction: { keepRecentTokens: 30000 }, steeringMode: 'all' });
+  const mtime = fs.statSync(file).mtimeMs;
+  initializePiSettings(env);
+  assert.equal(fs.statSync(file).mtimeMs, mtime, 'nothing is rewritten once both are set');
+  fs.writeFileSync(file, '{broken');
+  initializePiSettings(env);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{broken');
 });

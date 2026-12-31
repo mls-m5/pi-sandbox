@@ -330,6 +330,26 @@ function writeJsonFile(file, value) {
   }
 }
 
+// Pi settings pis fills in when missing (never overriding a value already there): queued
+// steering/follow-up messages (typed while Pi works, or pis network messages) go to the model
+// together in one request instead of one turn each.
+export const PI_SETTING_DEFAULTS = { steeringMode: 'all', followUpMode: 'all' };
+
+export function initializePiSettings(env = process.env) {
+  const dir = env.PI_CODING_AGENT_DIR || path.join(env.HOME, '.pi/agent');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, 'settings.json');
+  let settings;
+  try {
+    settings = readJsonObject(file);
+  } catch {
+    console.error('pis: sandbox Pi settings.json is not valid JSON; pis defaults were not applied.');
+    return;
+  }
+  const missing = Object.entries(PI_SETTING_DEFAULTS).filter(([key]) => settings[key] === undefined);
+  if (missing.length) writeJsonFile(file, { ...settings, ...Object.fromEntries(missing) });
+}
+
 export function initializeCompactionSettings(env = process.env, { catalogs = CODEX_CATALOGS } = {}) {
   if (env.PIS_PROXY_PROVIDER !== 'openai-codex' || env.PIS_CODEX_COMPACT === undefined) return;
   const setting = env.PIS_CODEX_COMPACT;
@@ -400,6 +420,7 @@ async function main() {
   const extensions = JSON.parse(fs.readFileSync('/opt/pis/extensions.json', 'utf8'));
   if (!process.env.CLAUDE_CONFIG_DIR) {
     initializeWebSettings(extensions);
+    initializePiSettings();
     initializeCompactionSettings();
   }
   const command = imageCommand(process.argv.slice(2), extensions);

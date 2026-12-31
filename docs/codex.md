@@ -194,6 +194,10 @@ At every container start pis reads each Codex model's window and price tier from
 
 Not verified in a real container session yet.
 
+## Queued messages together
+
+Messages queued while Pi works (Enter = steering, Alt+Enter = follow-up, and pis network messages, which arrive as steering) go to the model **together in the next request**: at every container start pis sets `"steeringMode": "all"` and `"followUpMode": "all"` in the sandbox Pi `settings.json` when they are missing (Pi's default is `one-at-a-time`, one model turn per queued message). This applies to every Pi agent, including slots and existing projects, since each container prepares its own settings; a value you set yourself is kept, and other settings are untouched. Pi 1.10.0's queue (`pi-agent-core`, `PendingMessageQueue.drain`) then hands all queued messages to one turn. Not verified in a live session yet.
+
 ## Keep going
 
 `pis --keep-going` or `"keepGoing": true` works for Pi/Codex too, with the same rules as for Claude ([claude-code.md](claude-code.md)): a reply that stops must end with `PIS-DONE` (only when the task list has no unfinished items) or `PIS-ASK` (it needs your answer or input; the first time pis asks it to do other work meanwhile, the next one stops); anything else continues. The image-owned extension `/opt/pis/pi-keep-going.mjs`:
