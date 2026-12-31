@@ -11,6 +11,8 @@ import {
   STOP_WORD,
   decide,
   lastAssistantText,
+  openTasks,
+  tasksKey,
   saysDone,
 } from '../src/runtime/claude-keep-going.mjs';
 import { claudeSettings } from '../src/claude-code.js';
@@ -84,6 +86,62 @@ test('the hook process blocks a stop and counts consecutive continuations per se
     assert.equal(run('garbage').stdout, '');
   } finally {
     fs.rmSync(`/tmp/pis-keep-going/${session}.count`, { force: true });
+  }
+});
+
+test('PIS-DONE with unfinished items on Claude\'s task list continues once per set of items', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pis-keep-going-tasks-'));
+  const session = `tasks-${process.pid}-${Date.now()}`;
+  try {
+    const file = path.join(dir, 't.jsonl');
+    const use = (name, input, id = name) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+    const result = (id, toolUseResult) => ({ type: 'user', toolUseResult, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+    const write = (lines) => fs.writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
+    // TodoWrite: the latest list counts.
+    write([
+      use('TodoWrite', { todos: [{ content: 'old', status: 'pending', activeForm: 'x' }] }, 'a'),
+      use('TodoWrite', { todos: [{ content: 'Write tests', status: 'completed', activeForm: 'x' }, { content: 'Update docs', status: 'in_progress', activeForm: 'x' }] }, 'b'),
+    ]);
+    assert.deepEqual(openTasks(file).map((task) => [task.subject, task.status]), [['Update docs', 'in_progress']]);
+    // Task tools: created ids come from the results; updates and deletions apply; TaskList replaces.
+    write([
+      use('TaskCreate', { subject: 'Build', description: '' }, 'c1'), result('c1', { task: { id: '1', subject: 'Build' } }),
+      use('TaskCreate', { subject: 'Test', description: '' }, 'c2'), result('c2', { task: { id: '2', subject: 'Test' } }),
+      use('TaskCreate', { subject: 'Drop me', description: '' }, 'c3'), result('c3', { task: { id: '3', subject: 'Drop me' } }),
+      use('TaskUpdate', { taskId: '1', status: 'completed' }, 'u1'),
+      use('TaskUpdate', { taskId: '3', status: 'deleted' }, 'u3'),
+    ]);
+    assert.deepEqual(openTasks(file).map((task) => task.subject), ['Test']);
+    write([result('l', { tasks: [{ id: '7', subject: 'Listed', status: 'pending', blockedBy: [] }, { id: '8', subject: 'Done', status: 'completed', blockedBy: [] }] })]);
+    assert.deepEqual(openTasks(file).map((task) => task.subject), ['Listed']);
+    assert.deepEqual(openTasks(path.join(dir, 'missing.jsonl')), []);
+
+    // The decision: open items block PIS-DONE once; the same items asked again let it stop.
+    const open = [{ id: '2', subject: 'Test', status: 'pending' }];
+    const first = decide({ event: 'Stop', text: `done\n${STOP_WORD}`, count: 0, open });
+    assert.equal(first.output.decision, 'block');
+    assert.match(first.output.reason, /1 unfinished item:\n- \[pending\] Test/);
+    assert.deepEqual(decide({ event: 'Stop', text: `Test is blocked on the user.\n${STOP_WORD}`, count: 1, open, asked: first.asked }), { count: 0 });
+    assert.equal(decide({ event: 'Stop', text: `x\n${STOP_WORD}`, count: 0, open: [...open, { id: '9', subject: 'New', status: 'pending' }], asked: first.asked }).output.decision, 'block', 'new open items ask again');
+    assert.deepEqual(decide({ event: 'Stop', text: `x\n${STOP_WORD}`, count: DEFAULT_MAX, open }), { count: 0 }, 'the bound still applies');
+    assert.deepEqual(decide({ event: 'Stop', text: `x\n${STOP_WORD}`, count: 0, open: [] }), { count: 0 });
+    // Needing the user's input always stops, open items or not.
+    assert.deepEqual(decide({ event: 'Stop', text: 'Which database should I use?\nPIS-ASK', count: 3, open }), { count: 0 });
+    assert.equal(decide({ event: 'Stop', text: 'I will say PIS-ASK.\nmore', count: 0 }).output.decision, 'block');
+    assert.match(CONTINUE_REASON, /PIS-ASK/);
+
+    // The hook process reads the transcript and remembers what it asked, until the user's prompt.
+    write([use('TodoWrite', { todos: [{ content: 'Update docs', status: 'pending', activeForm: 'x' }] }, 'b')]);
+    const run = (input) => spawnSync(process.execPath, [script], { input: JSON.stringify(input), encoding: 'utf8', env: { PATH: process.env.PATH } });
+    const stop = { hook_event_name: 'Stop', session_id: session, transcript_path: file, last_assistant_message: `x\n${STOP_WORD}` };
+    assert.match(JSON.parse(run(stop).stdout).reason, /Update docs/);
+    assert.equal(run(stop).stdout, '', 'answered for the same items: may stop');
+    run({ hook_event_name: 'UserPromptSubmit', session_id: session });
+    assert.equal(JSON.parse(run(stop).stdout).decision, 'block', 'a new prompt starts over');
+    assert.equal(typeof tasksKey(open), 'string');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    for (const ext of ['count', 'asked']) fs.rmSync(`/tmp/pis-keep-going/${session}.${ext}`, { force: true });
   }
 });
 
