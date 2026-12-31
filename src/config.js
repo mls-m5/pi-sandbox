@@ -148,7 +148,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'keepGoing',
       'wait',
       'extensionDefaults',
-      'codexCompactPercent',
+      'codexCompactTokens',
       'sharedTools',
       'publish',
       'ports',
@@ -240,12 +240,13 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
           config.extensionDefaults <= EXTENSION_DEFAULTS),
       `extensionDefaults must be false (never add new default extensions) or 1-${EXTENSION_DEFAULTS}.`,
     );
-  if (config.codexCompactPercent !== undefined)
+  if (config.codexCompactTokens !== undefined)
     assert(
-      Number.isInteger(config.codexCompactPercent) &&
-        config.codexCompactPercent >= 10 &&
-        config.codexCompactPercent <= 100,
-      'codexCompactPercent must be a whole number 10-100 (100 = Pi\'s own limit).',
+      config.codexCompactTokens === false ||
+        (Number.isSafeInteger(config.codexCompactTokens) &&
+          config.codexCompactTokens >= 20_000 &&
+          config.codexCompactTokens <= 2_000_000),
+      'codexCompactTokens must be a token count 20000-2000000 (compact before it) or false (Pi\'s own limit); leave it out to compact just below each model\'s price limit.',
     );
   if (config.wait !== undefined)
     assert(typeof config.wait === 'boolean', 'wait must be true or false.');

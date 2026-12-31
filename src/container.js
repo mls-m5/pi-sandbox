@@ -458,7 +458,9 @@ export function launchArgs(
       `PIS_PROXY_BASE_URL=${proxy.baseUrl}`,
       '--env',
       `PIS_PROXY_PROVIDER=${proxy.provider}`,
-      ...(isCodex ? ['--env', `PIS_CODEX_COMPACT_PERCENT=${config.codexCompactPercent ?? 40}`] : []),
+      ...(isCodex
+        ? ['--env', `PIS_CODEX_COMPACT=${config.codexCompactTokens === false ? 'off' : (config.codexCompactTokens ?? 'price')}`]
+        : []),
       '--env',
       `OPENAI_API_KEY=${isCodex ? '' : proxy.token}`,
       '--env',

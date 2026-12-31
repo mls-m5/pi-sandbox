@@ -273,23 +273,42 @@ function forgetStaleRegistration(repo, dir) {
   }
 }
 
-// Codex astra/sol models compact at PIS_CODEX_COMPACT_PERCENT of their context window (Pi's
-// compaction.modelOverrides). Windows come from Pi's bundled model list in the image. Entries pis
-// wrote are remembered in pis-compaction.json; an entry the user changed is never touched.
+// Codex models whose input price rises above a token limit compact before it (Pi's
+// compaction.modelOverrides). Windows and price tiers come from Pi's bundled model list in the
+// image. PIS_CODEX_COMPACT: "price" (default: PRICE_MARGIN below the model's price limit), a token
+// count (compact before it), or "off". Models that cannot pass the price limit (a window no larger
+// than it, e.g. 272k Astra) or that Pi already compacts in time get no entry. Entries pis wrote are remembered in
+// pis-compaction.json; an entry the user changed is never touched.
 export const CODEX_CATALOGS = [
   '/usr/local/lib/node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-ai/dist/providers/data/openai-codex.json',
   '/usr/local/lib/node_modules/@earendil-works/pi-ai/dist/providers/data/openai-codex.json',
 ];
-const COMPACT_MODELS = /-(?:astra|sol)$/;
+export const PRICE_MARGIN = 22_000; // one large turn of tool output; 272k -> compact from 250k
+export const PI_RESERVE = 16_384; // Pi's default compaction.reserveTokens
 
-export function codexCompactionTargets(catalog, percent) {
+/** The input-token limit above which a model's price rises (lowest tier), if any. */
+export function priceLimit(model) {
+  const limits = (Array.isArray(model?.cost?.tiers) ? model.cost.tiers : [])
+    .map((tier) => tier?.inputTokensAbove)
+    .filter((value) => Number.isSafeInteger(value) && value > 0);
+  return limits.length ? Math.min(...limits) : undefined;
+}
+
+/** { "openai-codex/ID": reserveTokens } for models that would otherwise pass the limit. */
+export function codexCompactionTargets(catalog, setting = 'price', piReserve = PI_RESERVE) {
   const targets = {};
+  if (setting === 'off') return targets;
   for (const group of Object.values(catalog || {}))
     for (const model of Object.values(group || {})) {
-      if (typeof model?.id !== 'string' || !COMPACT_MODELS.test(model.id)) continue;
-      const window = model.contextWindow;
-      if (!Number.isSafeInteger(window) || window <= 0) continue;
-      targets[`openai-codex/${model.id}`] = window - Math.floor((window * percent) / 100);
+      const window = model?.contextWindow;
+      if (typeof model?.id !== 'string' || !Number.isSafeInteger(window) || window <= 0) continue;
+      const price = priceLimit(model);
+      const limit = setting === 'price' ? (price === undefined ? undefined : price - PRICE_MARGIN) : Number(setting);
+      if (!Number.isSafeInteger(limit) || limit <= 0) continue;
+      // A window no larger than the price limit never reaches it (272k Astra): Pi's own limit.
+      if (setting === 'price' && window <= price) continue;
+      if (window - piReserve <= limit) continue; // Pi compacts before the limit anyway
+      targets[`openai-codex/${model.id}`] = window - limit;
     }
   return targets;
 }
@@ -312,9 +331,9 @@ function writeJsonFile(file, value) {
 }
 
 export function initializeCompactionSettings(env = process.env, { catalogs = CODEX_CATALOGS } = {}) {
-  if (env.PIS_PROXY_PROVIDER !== 'openai-codex' || env.PIS_CODEX_COMPACT_PERCENT === undefined) return;
-  const percent = Number(env.PIS_CODEX_COMPACT_PERCENT);
-  if (!Number.isInteger(percent) || percent < 10 || percent > 100) return;
+  if (env.PIS_PROXY_PROVIDER !== 'openai-codex' || env.PIS_CODEX_COMPACT === undefined) return;
+  const setting = env.PIS_CODEX_COMPACT;
+  if (!['price', 'off'].includes(setting) && !/^[1-9][0-9]{3,8}$/.test(setting)) return;
   const source = catalogs.find((file) => fs.existsSync(file));
   if (!source) return;
   const dir = env.PI_CODING_AGENT_DIR || path.join(env.HOME, '.pi/agent');
@@ -331,11 +350,12 @@ export function initializeCompactionSettings(env = process.env, { catalogs = COD
     return;
   }
   const written = record.written && typeof record.written === 'object' ? record.written : {};
-  const targets = percent === 100 ? {} : codexCompactionTargets(catalog, percent);
   const compaction =
     settings.compaction && typeof settings.compaction === 'object' && !Array.isArray(settings.compaction)
       ? settings.compaction
       : {};
+  const piReserve = Number.isSafeInteger(compaction.reserveTokens) ? compaction.reserveTokens : PI_RESERVE;
+  const targets = codexCompactionTargets(catalog, setting, piReserve);
   const overrides =
     compaction.modelOverrides && typeof compaction.modelOverrides === 'object' && !Array.isArray(compaction.modelOverrides)
       ? { ...compaction.modelOverrides }

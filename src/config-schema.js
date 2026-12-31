@@ -165,13 +165,10 @@ export const PROJECT_SCHEMA = {
       description:
         'Claude and Pi/Codex: whenever the agent stops, ask it to continue until its reply ends with a line PIS-DONE (task done; only with no unfinished items on its task list) or PIS-ASK (it needs your answer or input; the first time pis asks it to do other work meanwhile, the second stops). PIS-WAIT idles only while its own background agents or shells run (Claude). Pi gets a todo_write task-list tool for this. At most 20 continuations in a row; your own prompt resets the count. Uses model tokens. Same as pis --keep-going for one launch.',
     },
-    codexCompactPercent: {
-      type: 'integer',
-      minimum: 10,
-      maximum: 100,
-      default: 40,
+    codexCompactTokens: {
+      oneOf: [{ type: 'integer', minimum: 20000, maximum: 2000000 }, { const: false }],
       description:
-        'Codex projects: astra and sol models (gpt-*-astra, gpt-*-sol) compact their conversation when it reaches this share of the model\'s context window (Pi compaction.modelOverrides, filled from Pi\'s model list at every start). 100 leaves Pi\'s own limit. Your own entries in the sandbox Pi settings.json win.',
+        'Codex projects: compact the conversation before it reaches this many tokens, for models whose context window would otherwise pass it. Left out: 22000 below each model\'s price limit from Pi\'s model list (272k for current GPT models, so GPT-6.2 Sol and other 500k models compact from 250k; 272k models such as Astra keep Pi\'s own limit, which is already lower). false: Pi\'s own limits. Your own entries in the sandbox Pi settings.json win.',
     },
     extensionDefaults: {
       oneOf: [{ type: 'integer', minimum: 1 }, { const: false }],

@@ -96,34 +96,43 @@ test('image context contains only generated build files and install specs affect
   assert.doesNotMatch(without.content, /pi install /);
 });
 
-test('Codex astra/sol models compact at the configured share of their context window; user entries win', t => {
+test('Codex models compact before their price limit only when Pi would pass it; user entries win', t => {
   const dir = fs.mkdtempSync('/tmp/pis-compaction-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const catalog = path.join(dir, 'openai-codex.json');
+  const tier = { cost: { input: 2, tiers: [{ inputTokensAbove: 272000, input: 4 }] } };
   fs.writeFileSync(catalog, JSON.stringify({ 'openai-codex-responses': {
-    a: { id: 'gpt-6.3-astra', contextWindow: 272000 }, b: { id: 'gpt-6.2-sol', contextWindow: 500000 },
-    c: { id: 'gpt-6-luna', contextWindow: 272000 }, d: { id: 'gpt-6.1-terra', contextWindow: 500000 } } }));
-  assert.deepEqual(codexCompactionTargets(JSON.parse(fs.readFileSync(catalog)), 50), { 'openai-codex/gpt-6.3-astra': 136000, 'openai-codex/gpt-6.2-sol': 250000 });
+    a: { id: 'gpt-6.3-astra', contextWindow: 272000, ...tier }, b: { id: 'gpt-6.2-sol', contextWindow: 500000, ...tier },
+    c: { id: 'gpt-6.1-terra', contextWindow: 500000, ...tier }, d: { id: 'flat-1', contextWindow: 500000, cost: { input: 1 } } } }));
+  const parsed = JSON.parse(fs.readFileSync(catalog));
+  // 272k Astra: Pi compacts at 272000 - 16384 anyway. 500k models: from 250k (22k below the price limit).
+  assert.deepEqual(codexCompactionTargets(parsed), { 'openai-codex/gpt-6.2-sol': 250000, 'openai-codex/gpt-6.1-terra': 250000 });
+  assert.deepEqual(codexCompactionTargets(parsed, '200000'), { 'openai-codex/gpt-6.3-astra': 72000, 'openai-codex/gpt-6.2-sol': 300000, 'openai-codex/gpt-6.1-terra': 300000, 'openai-codex/flat-1': 300000 });
+  assert.deepEqual(codexCompactionTargets(parsed, 'off'), {});
+  assert.deepEqual(codexCompactionTargets(parsed, 'price', 30000), { 'openai-codex/gpt-6.2-sol': 250000, 'openai-codex/gpt-6.1-terra': 250000 });
   const agent = path.join(dir, 'agent');
-  const run = percent => initializeCompactionSettings({ PIS_PROXY_PROVIDER: 'openai-codex', PIS_CODEX_COMPACT_PERCENT: String(percent), PI_CODING_AGENT_DIR: agent }, { catalogs: [catalog] });
+  const run = setting => initializeCompactionSettings({ PIS_PROXY_PROVIDER: 'openai-codex', PIS_CODEX_COMPACT: setting, PI_CODING_AGENT_DIR: agent }, { catalogs: [catalog] });
   const settings = () => JSON.parse(fs.readFileSync(path.join(agent, 'settings.json')));
   fs.mkdirSync(agent);
-  fs.writeFileSync(path.join(agent, 'settings.json'), JSON.stringify({ theme: 'dark', compaction: { keepRecentTokens: 30000 } }));
-  run(50);
+  // An entry an earlier pis wrote (the former 40 % Astra limit) is replaced; the record says it is pis's.
+  fs.writeFileSync(path.join(agent, 'pis-compaction.json'), JSON.stringify({ written: { 'openai-codex/gpt-6.3-astra': 163200 } }));
+  fs.writeFileSync(path.join(agent, 'settings.json'), JSON.stringify({ theme: 'dark', compaction: { keepRecentTokens: 30000, modelOverrides: { 'openai-codex/gpt-6.3-astra': { reserveTokens: 163200 } } } }));
+  run('price');
   assert.deepEqual(settings(), { theme: 'dark', compaction: { keepRecentTokens: 30000, modelOverrides: {
-    'openai-codex/gpt-6.3-astra': { reserveTokens: 136000 }, 'openai-codex/gpt-6.2-sol': { reserveTokens: 250000 } } } });
-  // The user's own value for one model is kept; pis follows a changed percent for the rest.
+    'openai-codex/gpt-6.2-sol': { reserveTokens: 250000 }, 'openai-codex/gpt-6.1-terra': { reserveTokens: 250000 } } } });
+  // The user's own value for one model is kept; pis follows a changed setting for the rest.
   const own = settings(); own.compaction.modelOverrides['openai-codex/gpt-6.2-sol'] = { reserveTokens: 100000 };
   fs.writeFileSync(path.join(agent, 'settings.json'), JSON.stringify(own));
-  run(75);
-  assert.deepEqual(settings().compaction.modelOverrides, { 'openai-codex/gpt-6.3-astra': { reserveTokens: 68000 }, 'openai-codex/gpt-6.2-sol': { reserveTokens: 100000 } });
-  run(100); // off: pis removes only its own entries
+  run('230000');
+  assert.deepEqual(settings().compaction.modelOverrides, { 'openai-codex/gpt-6.3-astra': { reserveTokens: 42000 }, 'openai-codex/gpt-6.2-sol': { reserveTokens: 100000 }, 'openai-codex/gpt-6.1-terra': { reserveTokens: 270000 }, 'openai-codex/flat-1': { reserveTokens: 270000 } });
+  run('off'); // off: pis removes only its own entries
   assert.deepEqual(settings().compaction, { keepRecentTokens: 30000, modelOverrides: { 'openai-codex/gpt-6.2-sol': { reserveTokens: 100000 } } });
-  // Not Codex, or invalid settings: nothing is changed.
+  // Not Codex, an invalid setting or invalid settings: nothing is changed.
   const before = fs.readFileSync(path.join(agent, 'settings.json'), 'utf8');
-  initializeCompactionSettings({ PIS_PROXY_PROVIDER: 'berget', PIS_CODEX_COMPACT_PERCENT: '50', PI_CODING_AGENT_DIR: agent }, { catalogs: [catalog] });
+  initializeCompactionSettings({ PIS_PROXY_PROVIDER: 'berget', PIS_CODEX_COMPACT: 'price', PI_CODING_AGENT_DIR: agent }, { catalogs: [catalog] });
+  run('50%');
   assert.equal(fs.readFileSync(path.join(agent, 'settings.json'), 'utf8'), before);
   fs.writeFileSync(path.join(agent, 'settings.json'), '{broken');
-  run(50);
+  run('price');
   assert.equal(fs.readFileSync(path.join(agent, 'settings.json'), 'utf8'), '{broken');
 });

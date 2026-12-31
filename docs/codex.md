@@ -176,11 +176,23 @@ This does not scrub old secrets from arbitrary project files, logs, sessions, or
 
 The dummy capability grants permitted subscription usage for the lifetime of its run. Request counts are **not** token/monetary quotas, and container network access is still enabled by default. Stronger general egress restrictions and resource limits remain separate work.
 
-## Context limit for astra and sol
+## Context limit and price limit
 
-By default Codex projects compact the conversation of **astra and sol models** (`gpt-*-astra`, `gpt-*-sol`) when it reaches **40 %** of the model's context window, instead of Pi's default (about 16k tokens before full): about 109k of 272k, 200k of 500k. Pi checks after each model turn, so one large turn (a big file read, long output) can take the context somewhat past the limit before compaction starts; 40 % leaves room for that below half. Other models are unchanged. Change it with `"codexCompactPercent"` in `pis --edit` (10-100; 100 = Pi's own limit).
+Current GPT models cost more per call once its input passes **272 000 tokens** (OpenAI API prices: input and cached input double, output +50 %, for the whole call; whether ChatGPT subscription quota weighs it the same is not confirmed). Pi's model list (1.10.0) records this as a price tier. Context windows in Pi:
 
-At every container start pis writes Pi's `compaction.modelOverrides` (`reserveTokens`) in the sandbox `settings.json` for each such model in Pi's bundled model list, so new versions are covered when Pi is updated. It records what it wrote in `pis-compaction.json` next to it; an entry you change yourself is never touched, and lowering to 100 removes only pis's entries. A model that only exists in a newer online catalog than the installed Pi gets Pi's default until the image's Pi is updated. Not verified in a real container session yet.
+| Model | Window in Pi | Price limit | What pis does |
+|---|---|---|---|
+| gpt-6.3-astra, gpt-6.2-astra, gpt-6-sol, other 272k models | 272 000 | 272 000 | nothing: a call cannot pass the window; Pi compacts at about 255 600 (window − 16 384) |
+| gpt-6.2-sol, gpt-6.1-sol, gpt-6.1-terra | 500 000 | 272 000 | compact from **250 000** (22 000 below the price limit) |
+
+At every container start pis reads each Codex model's window and price tier from Pi's bundled model list and writes Pi's `compaction.modelOverrides` (`reserveTokens` = window − limit) in the sandbox `settings.json` for models that could otherwise pass the limit. New models are covered when the image's Pi is updated; a model only in a newer online catalogue keeps Pi's default until then.
+
+- **What counts:** Pi compares its projected context (the last call's reported input tokens, which include the system prompt and tool definitions, plus estimated new messages and tool results) with the limit after each turn, before the next call. Output space does not count towards the input price. The 22 000 margin is room for one large turn of tool output before the check.
+- **No rapid repeats:** after compaction the context is the summary plus Pi's `keepRecentTokens` (20 000), far below 250 000.
+- **Cost of compacting:** the summary call sends the older part of the conversation once, below the price limit, without prompt caching (Pi uses `cacheRetention: "none"` for it); afterwards the shorter prefix is cached anew. Compacting at 250k instead of letting calls run up to 500k avoids every later call in that conversation paying the higher price.
+- **Change it:** `"codexCompactTokens": 200000` compacts every model whose window would pass 200 000 before it; `false` leaves Pi's own limits. Entries you set yourself in the sandbox Pi settings win; pis records what it wrote in `pis-compaction.json` and removes only its own entries (including the earlier 40 % limits).
+
+Not verified in a real container session yet.
 
 ## Keep going
 
