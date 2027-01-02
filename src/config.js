@@ -146,6 +146,7 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
       'claudeModel',
       'hostGitIdentity',
       'keepGoing',
+      'shadowStatsAccess',
       'wait',
       'extensionDefaults',
       'codexCompactTokens',
@@ -230,6 +231,9 @@ export function validate(config, { storage, home = os.homedir(), identity, paths
   }
   if (config.sharedTools !== undefined)
     assert(typeof config.sharedTools === 'boolean', 'sharedTools must be true or false.');
+  // Shared registry: only pism implements the shadow_stats tool.
+  if (config.shadowStatsAccess !== undefined)
+    assert(typeof config.shadowStatsAccess === 'boolean', 'shadowStatsAccess must be true or false.');
   if (config.keepGoing !== undefined)
     assert(typeof config.keepGoing === 'boolean', 'keepGoing must be true or false.');
   if (config.extensionDefaults !== undefined)

@@ -159,6 +159,12 @@ export const PROJECT_SCHEMA = {
       description:
         'Mount a shared toolchain folder at /pis/tools (for large downloads such as emsdk). Writable for the main agent (in a shared environment: its owners), read-only for slots and followers. Each tool may ship /pis/tools/NAME/env.sh, which every bash sources. Set false to disable. See docs/shared-tools.md.',
     },
+    shadowStatsAccess: {
+      type: 'boolean',
+      default: false,
+      description:
+        'Only pism: allow the main Pi agent to read aggregate shadow statistics for this run and across all projects in the registry. This JavaScript CLI preserves the setting but grants no access.',
+    },
     keepGoing: {
       type: 'boolean',
       default: false,

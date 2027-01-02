@@ -36,6 +36,20 @@ test('explicit registration, ancestor discovery, names, and nested projects', as
   assert.equal(store.select(root).id, p.id);
 });
 
+test('preserves the optional pism shadowStatsAccess boolean across edits', async t => {
+  const { root, store } = fixture(t);
+  let project = await store.register(root);
+  assert.equal(Object.hasOwn(project, 'shadowStatsAccess'), false);
+  for (const shadowStatsAccess of [true, false]) {
+    await store.save({ ...project, shadowStatsAccess }, project);
+    project = store.load(project.id);
+    assert.equal(project.shadowStatsAccess, shadowStatsAccess);
+  }
+  for (const shadowStatsAccess of ['true', 1, null, {}]) {
+    assert.throws(() => validate({ ...project, shadowStatsAccess }), /shadowStatsAccess/);
+  }
+});
+
 test('canonical registration, validation and protected identity', async t => {
   const { base, root, store } = fixture(t);
   const link = path.join(base, 'link'); fs.symlinkSync(root, link);
